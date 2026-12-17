@@ -1,7 +1,8 @@
 import Dexie, { type Table } from 'dexie';
-import type { Backup, Exercise, Plan, PlanDay, PlanSlot, Session, SetEntry } from './types';
+import type { Backup, Exercise, Media, Plan, PlanDay, PlanSlot, Session, SetEntry } from './types';
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
+export const EXAMPLE_PLAN_NAME = 'PPL — exemplo (edita à vontade)';
 
 export class ForjaDB extends Dexie {
   exercises!: Table<Exercise, string>;
@@ -10,6 +11,7 @@ export class ForjaDB extends Dexie {
   planSlots!: Table<PlanSlot, string>;
   sessions!: Table<Session, string>;
   sets!: Table<SetEntry, string>;
+  media!: Table<Media, string>;
 
   constructor(name = 'forja') {
     super(name);
@@ -20,6 +22,19 @@ export class ForjaDB extends Dexie {
       planSlots: 'id, dayId, exerciseId, [dayId+order]',
       sessions: 'id, startedAt, endedAt, planDayId',
       sets: 'id, sessionId, exerciseId, doneAt, [exerciseId+doneAt], [sessionId+exerciseId]'
+    });
+    // v2: fotos/vídeos por exercício; remove o plano de exemplo da v0.1 se nunca foi usado.
+    this.version(2).stores({ media: 'id, exerciseId' }).upgrade(async tx => {
+      const plans = tx.table<Plan, string>('plans');
+      const ex = await plans.filter(p => p.name === EXAMPLE_PLAN_NAME).first();
+      if (!ex) return;
+      const days = await tx.table<PlanDay, string>('planDays').where('planId').equals(ex.id).toArray();
+      const dayIds = days.map(d => d.id);
+      const used = dayIds.length ? await tx.table<Session, string>('sessions').where('planDayId').anyOf(dayIds).count() : 0;
+      if (used > 0) return;
+      await tx.table('planSlots').where('dayId').anyOf(dayIds).delete();
+      await tx.table('planDays').where('planId').equals(ex.id).delete();
+      await plans.delete(ex.id);
     });
   }
 }
@@ -49,13 +64,20 @@ export function validateBackup(x: unknown): asserts x is Backup {
   for (const k of ['exercises', 'plans', 'planDays', 'planSlots', 'sessions', 'sets'] as const) {
     if (!Array.isArray(b[k])) throw new Error(`Backup incompleto: falta "${k}".`);
   }
+  const ids = new Set<string>();
   for (const s of b.sets!) {
-    if (typeof s.id !== 'string' || typeof s.kg !== 'number' || typeof s.reps !== 'number')
+    if (ids.has(s.id)) throw new Error('Backup com séries duplicadas.');
+    ids.add(s.id);
+    if (typeof s.id !== 'string' || typeof s.sessionId !== 'string' || typeof s.exerciseId !== 'string'
+      || !Number.isFinite(s.kg) || !Number.isFinite(s.reps) || s.kg < 0 || s.reps < 0)
       throw new Error('Backup com séries inválidas.');
+  }
+  for (const e of b.exercises!) {
+    if (typeof e.id !== 'string' || typeof e.name !== 'string') throw new Error('Backup com exercícios inválidos.');
   }
 }
 
-/** Substitui todos os dados numa única transação (tudo ou nada). */
+/** Substitui todos os dados numa única transação (tudo ou nada). Fotos/vídeos não fazem parte do backup e são mantidos. */
 export async function importBackup(raw: unknown, d: ForjaDB = db): Promise<void> {
   validateBackup(raw);
   const b = raw;

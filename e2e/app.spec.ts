@@ -1,0 +1,179 @@
+import { expect, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { createPlan, open, setStepper, tab, watchErrors } from './helpers';
+
+test('primeira utilização: sem planos pré-criados, biblioteca grande', async ({ page }) => {
+  const done = watchErrors(page);
+  await open(page);
+  await expect(page.getByText('Ainda não tens um plano')).toBeVisible();
+  await tab(page, 'Plano').click();
+  await expect(page.getByRole('button', { name: 'Criar plano' })).toBeVisible();
+  await tab(page, 'Exercícios').click();
+  await expect(page.getByText(/^Biblioteca · [1-9]\d{2,}$/)).toBeVisible();
+  done();
+});
+
+test('criar plano e editar exercícios do dia', async ({ page }) => {
+  const done = watchErrors(page);
+  await open(page);
+  await createPlan(page, ['Supino plano com barra', 'Peck deck', 'Elevações laterais com halteres']);
+  const push = page.getByRole('region', { name: 'Push' });
+  await expect(push.getByRole('button', { name: /Supino plano com barra/ })).toBeVisible();
+  // editar séries e descanso
+  await push.getByRole('button', { name: /Peck deck/ }).click();
+  await page.getByRole('button', { name: 'Mais Séries' }).click();
+  await page.getByRole('button', { name: '1:30' }).click();
+  await page.getByRole('button', { name: 'Guardar' }).click();
+  await expect(push.getByText(/4 × 8–12 · RIR 2 · 1:30/)).toBeVisible();
+  // reordenar
+  await push.getByRole('button', { name: /Peck deck/ }).click();
+  await page.getByRole('button', { name: 'Subir', exact: true }).click();
+  await expect(push.locator('.list-item').first()).toContainText('Peck deck');
+  // validação: mínimo > máximo
+  await push.getByRole('button', { name: /Peck deck/ }).click();
+  await page.getByRole('textbox', { name: 'Reps mín.' }).fill('20');
+  await page.getByRole('button', { name: 'Guardar' }).click();
+  await expect(page.getByRole('alert')).toContainText('mínimas');
+  done();
+});
+
+test('treino completo: registar, editar, apagar, terminar e sugestão seguinte', async ({ page }) => {
+  const done = watchErrors(page);
+  await open(page);
+  await createPlan(page, ['Supino plano com barra']);
+  await tab(page, 'Hoje').click();
+  await page.getByRole('button', { name: /Começar Push/ }).click();
+  await expect(page.getByText(/Primeira vez/)).toBeVisible();
+  // aquecimento
+  await page.getByRole('button', { name: 'Marcar como aquecimento' }).click();
+  await setStepper(page, 'Carga em kg', '40');
+  await page.getByRole('button', { name: 'Registar aquecimento' }).click();
+  // 3 séries de trabalho
+  await setStepper(page, 'Carga em kg', '80');
+  await setStepper(page, 'Repetições', '12');
+  for (const n of [1, 2, 3]) await page.getByRole('button', { name: `Registar série ${n}` }).click();
+  await expect(page.getByText(/Por lado \(barra 20 kg\)/)).toContainText('25 + 5');
+  // descanso visível no topo
+  await expect(page.getByRole('timer', { name: 'Descanso' })).toBeVisible();
+  // editar série 2 → 10 reps
+  await page.getByRole('button', { name: 'Editar série 2' }).click();
+  await setStepper(page, 'Repetições', '10');
+  await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+  // série extra e apagá-la
+  await page.getByRole('button', { name: 'Série extra' }).click();
+  await page.getByRole('button', { name: 'Editar série 4' }).click();
+  await page.getByRole('button', { name: 'Apagar série' }).click();
+  await expect(page.getByRole('button', { name: 'Editar série 4' })).toHaveCount(0);
+  // persistência: recarregar não perde nada
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Editar série 3' })).toBeVisible();
+  // terminar
+  await page.getByRole('button', { name: 'Terminar', exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText('3');
+  await page.getByRole('button', { name: 'Terminar e guardar' }).click();
+  await expect(page).toHaveURL(/historico\//);
+  await expect(page.getByText('80 kg × 10')).toBeVisible();
+  await expect(page.getByText('Aquec.')).toBeVisible();
+  // 2.º treino: não sobe (série 2 ficou abaixo do topo) → procura +1 rep
+  await tab(page, 'Hoje').click();
+  await page.getByRole('button', { name: 'Outro dia' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^Push/ }).click();
+  await expect(page.getByText('Mantém 80 kg e procura 11 reps.')).toBeVisible();
+  await expect(page.getByLabel('Carga em kg', { exact: true })).toHaveValue('80');
+  // recorde
+  await setStepper(page, 'Carga em kg', '85');
+  await page.getByRole('button', { name: 'Registar série 1' }).click();
+  await expect(page.getByRole('status')).toContainText('Novo recorde');
+  done();
+});
+
+test('ficha de exercício: mapa muscular, técnica e criar exercício próprio', async ({ page }) => {
+  const done = watchErrors(page);
+  await open(page);
+  await tab(page, 'Exercícios').click();
+  await page.getByLabel('Procurar exercício').fill('agachamento barra');
+  await page.getByRole('button', { name: /Agachamento com barra/ }).click();
+  await expect(page.getByRole('img', { name: /Músculo principal: Quadríceps/ })).toBeVisible();
+  await expect(page.getByText('Como se faz')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Ver vídeos' })).toHaveAttribute('href', /youtube\.com/);
+  // criar exercício
+  await tab(page, 'Exercícios').click();
+  await page.getByRole('button', { name: 'Novo', exact: true }).click();
+  await page.getByLabel('Nome').fill('Remada Meadows');
+  await page.getByLabel('Músculo principal').selectOption('Costas');
+  await page.getByRole('dialog').getByRole('button', { name: 'Bíceps' }).click();
+  await page.getByRole('button', { name: 'Guardar' }).click();
+  await expect(page.getByRole('heading', { name: 'Remada Meadows' })).toBeVisible();
+  await expect(page.getByRole('img', { name: /secundários: Bíceps/ })).toBeVisible();
+  // nome duplicado é recusado
+  await tab(page, 'Exercícios').click();
+  await page.getByRole('button', { name: 'Novo', exact: true }).click();
+  await page.getByLabel('Nome').fill('remada meadows');
+  await page.getByRole('button', { name: 'Guardar' }).click();
+  await expect(page.getByRole('alert')).toContainText('Já existe');
+  done();
+});
+
+test('backup: exportar e restaurar', async ({ page }) => {
+  const done = watchErrors(page);
+  await open(page);
+  await createPlan(page, ['Peck deck']);
+  await page.goto('./#/definicoes');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Fazer backup (JSON)' }).click()]);
+  const file = await dl.path();
+  const json = JSON.parse(readFileSync(file!, 'utf8'));
+  expect(json.app).toBe('forja');
+  expect(json.plans).toHaveLength(1);
+  page.on('dialog', d => d.accept());
+  await page.locator('input[type=file]').setInputFiles(file!);
+  await expect(page.getByRole('status')).toContainText('restaurado');
+  done();
+});
+
+test.describe('scroll', () => {
+  test('lista da biblioteca desloca-se até ao fim e não fica cortada', async ({ page }) => {
+    await open(page);
+    await tab(page, 'Exercícios').click();
+    const screen = page.locator('main.screen');
+    const last = page.getByRole('button', { name: /Ver arquivados/ });
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport();
+    expect(await screen.evaluate(el => el.scrollTop)).toBeGreaterThan(1000);
+    // a página em si nunca se desloca
+    expect(await page.evaluate(() => document.scrollingElement!.scrollTop)).toBe(0);
+    // as listas têm a altura do conteúdo (não encolhem)
+    const clipped = await page.locator('.list').evaluateAll(els => els.filter(e => e.scrollHeight > e.clientHeight + 1).length);
+    expect(clipped).toBe(0);
+  });
+
+  test('folha de escolha de exercício desloca-se até ao último', async ({ page }) => {
+    await open(page);
+    await createPlan(page, []);
+    await page.getByRole('region', { name: 'Push' }).getByRole('button', { name: 'Adicionar exercício' }).click();
+    const sheet = page.getByRole('dialog');
+    const lastItem = sheet.locator('.list-item').last();
+    await lastItem.scrollIntoViewIfNeeded();
+    await expect(lastItem).toBeInViewport();
+    await expect(sheet.getByRole('button', { name: /Criar exercício/ })).toBeAttached();
+  });
+
+  test('plano com muitos exercícios: o último é alcançável e a barra de separadores fica visível', async ({ page }) => {
+    await open(page);
+    await createPlan(page, ['Supino plano com barra', 'Peck deck', 'Dips', 'Press militar com barra', 'Face pull', 'Skull crusher', 'Elevações laterais com halteres', 'Extensão de tríceps com corda']);
+    const add = page.getByRole('button', { name: 'Adicionar dia' });
+    await add.scrollIntoViewIfNeeded();
+    await expect(add).toBeInViewport();
+    await expect(page.getByRole('navigation')).toBeInViewport();
+  });
+
+  test('treino ativo: botão de registar sempre visível sem scroll', async ({ page }) => {
+    await open(page);
+    await createPlan(page, ['Peck deck']);
+    await tab(page, 'Hoje').click();
+    await page.getByRole('button', { name: /Começar Push/ }).click();
+    for (let i = 1; i <= 6; i++) await page.getByRole('button', { name: i <= 3 ? `Registar série ${i}` : 'Série extra' }).click();
+    await expect(page.getByRole('button', { name: 'Terminar treino' })).toBeInViewport();
+    await expect(page.getByRole('button', { name: 'Série extra' })).toBeInViewport();
+    await expect(page.getByRole('button', { name: 'Editar série 6' })).toBeAttached();
+  });
+});

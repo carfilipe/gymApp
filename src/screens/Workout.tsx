@@ -2,39 +2,63 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ExercisePicker } from '../components/ExercisePicker';
 import { Icon } from '../components/Icon';
+import { MuscleMap } from '../components/MuscleMap';
 import { rest, unlockAudio, useRest } from '../components/RestTimer';
 import { Sheet } from '../components/Sheet';
 import { Stepper } from '../components/Stepper';
+import { toast } from '../components/Toast';
 import { db } from '../db/db';
 import { daySlots, deleteSet, finishSession, lastSetsFor, logSet, updateSet } from '../db/actions';
 import type { PlanSlot, SetEntry, SetKind } from '../db/types';
+import { infoFor } from '../domain/exerciseInfo';
 import { fmtClock, fmtDate, fmtNum } from '../domain/format';
-import { suggestNext } from '../domain/progression';
-import { go } from '../router';
+import { platesFor } from '../domain/plates';
+import { deloadSets, e1rm, isDeloadWeek, isRecord, suggestNext } from '../domain/progression';
+import { mesoWeek, volume, workSets } from '../domain/stats';
+import { go, seg } from '../router';
 
 const FREE_SLOT: Omit<PlanSlot, 'id' | 'dayId' | 'exerciseId' | 'order'> = { sets: 3, repMin: 8, repMax: 12, rirTarget: 2, restSec: 120 };
 const kgTxt = (n: number) => fmtNum(n, 2);
 
 export function Workout({ sessionId }: { sessionId: string }) {
-  const session = useLiveQuery(() => db.sessions.get(sessionId), [sessionId]);
+  const sq = useLiveQuery(async () => ({ s: await db.sessions.get(sessionId) }), [sessionId]);
+  const session = sq?.s;
   const sets = useLiveQuery(() => db.sets.where('sessionId').equals(sessionId).sortBy('doneAt'), [sessionId]) ?? [];
-  const slots = useLiveQuery(async () => (session?.planDayId ? daySlots(session.planDayId) : []), [session?.planDayId]) ?? [];
+  const ctx = useLiveQuery(async () => {
+    const day = session?.planDayId ? await db.planDays.get(session.planDayId) : undefined;
+    const plan = day ? await db.plans.get(day.planId) : undefined;
+    const slots = session?.planDayId ? await daySlots(session.planDayId) : [];
+    return { slots, plan };
+  }, [session?.planDayId]);
+  const slots = ctx?.slots ?? [];
   const exercises = useLiveQuery(async () => new Map((await db.exercises.toArray()).map(e => [e.id, e])), []);
+
+  const week = ctx?.plan ? mesoWeek(ctx.plan.startedAt, ctx.plan.weeks, Date.now()) : 0;
+  const deload = ctx?.plan ? isDeloadWeek(week, ctx.plan.weeks) : false;
 
   const [idx, setIdx] = useState(0);
   const order = session?.exerciseOrder ?? [];
   const exId = order[Math.min(idx, Math.max(0, order.length - 1))];
   const ex = exId ? exercises?.get(exId) : undefined;
-  const slot = slots.find(s => s.exerciseId === exId) ?? { ...FREE_SLOT };
-  const lastQ = useLiveQuery(async () => ({ exId, sets: exId ? await lastSetsFor(exId, sessionId) : [] as SetEntry[] }), [exId, sessionId]);
-  const lastReady = lastQ !== undefined && lastQ.exId === exId;
-  const last = lastReady ? lastQ.sets : [];
+  const baseSlot = slots.find(s => s.exerciseId === exId) ?? { ...FREE_SLOT };
+  const slot = deload ? { ...baseSlot, sets: deloadSets(baseSlot.sets), rirTarget: Math.max(baseSlot.rirTarget, 3) } : baseSlot;
+
+  const hist = useLiveQuery(async () => {
+    if (!exId) return { exId, last: [] as SetEntry[], prevBest: 0 };
+    const [last, all] = await Promise.all([lastSetsFor(exId, sessionId), db.sets.where('exerciseId').equals(exId).toArray()]);
+    const prevBest = Math.max(0, ...workSets(all.filter(s => s.sessionId !== sessionId)).map(s => e1rm(s.kg, s.reps, s.rir)));
+    return { exId, last, prevBest };
+  }, [exId, sessionId]);
+  const histReady = hist !== undefined && hist.exId === exId;
+  const last = histReady ? hist.last : [];
+  const prevBest = histReady ? hist.prevBest : 0;
+
   const mine = useMemo(() => sets.filter(s => s.exerciseId === exId), [sets, exId]);
   const work = mine.filter(s => s.kind === 'work');
   const lastWork = last.filter(s => s.kind === 'work');
-  const suggestion = useMemo(() => (ex ? suggestNext(lastWork, slot, ex.increment) : null),
+  const suggestion = useMemo(() => (ex && histReady ? suggestNext(lastWork, baseSlot, ex.increment) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [ex?.id, ex?.increment, lastWork.length, lastWork.map(s => `${s.kg}x${s.reps}`).join(), slot.sets, slot.repMin, slot.repMax]);
+    [ex?.id, ex?.increment, histReady, lastWork.map(s => `${s.kg}x${s.reps}`).join(), baseSlot.sets, baseSlot.repMin, baseSlot.repMax]);
 
   // Editor da próxima série
   const [kg, setKg] = useState(0);
@@ -44,16 +68,20 @@ export function Workout({ sessionId }: { sessionId: string }) {
   const [editing, setEditing] = useState<SetEntry | null>(null);
   const prefilledFor = useRef('');
 
+  // Pré-preenche só quando se muda de exercício (ou após cancelar uma edição). Depois de registar,
+  // os valores mantêm-se: assim nunca se sobrepõe ao que o utilizador está a escrever.
   useEffect(() => {
-    if (!ex || !lastReady) return;
-    const key = `${ex.id}:${mine.length}`;
-    if (prefilledFor.current === key || editing) return;
-    prefilledFor.current = key;
-    const prev = [...work].pop();
+    if (!ex || !histReady || editing) return;
+    if (prefilledFor.current === ex.id) return;
+    prefilledFor.current = ex.id;
+    const prev = work[work.length - 1];
     if (prev) { setKg(prev.kg); setReps(prev.reps); }
     else { setKg(suggestion?.kg ?? lastWork[0]?.kg ?? 0); setReps(suggestion?.reps ?? slot.repMin); }
     setRir(slot.rirTarget); setKind('work');
-  }, [ex, mine.length, suggestion, editing, work, lastWork, slot.repMin, slot.rirTarget, lastReady]);
+  }, [ex, suggestion, editing, work, lastWork, slot.repMin, slot.rirTarget, histReady]);
+
+  // Treino terminado noutro sítio → ir para o detalhe (efeito, nunca durante o render).
+  useEffect(() => { if (session?.endedAt) go(`historico/${seg(session.id)}`, true); }, [session?.endedAt, session?.id]);
 
   // Ecrã sempre ligado durante o treino (iOS 16.4+ / 18.4+ em modo app).
   useEffect(() => {
@@ -70,27 +98,39 @@ export function Workout({ sessionId }: { sessionId: string }) {
 
   const [picker, setPicker] = useState<null | 'add' | 'swap'>(null);
   const [finishing, setFinishing] = useState(false);
+  const [info, setInfo] = useState(false);
   const [notes, setNotes] = useState('');
+  const [prIds, setPrIds] = useState<Set<string>>(new Set());
 
-  if (session === undefined || !exercises) return <main className="screen" />;
-  if (session === null || !session) return <main className="screen"><p>Treino não encontrado.</p><button className="btn" onClick={() => go('hoje')}>Voltar</button></main>;
-  if (session.endedAt) { go(`historico/${session.id}`, true); return null; }
+  if (sq === undefined || !exercises) return <main className="screen" />;
+  if (!session) return <main className="screen"><div className="empty">Treino não encontrado.<button className="btn" onClick={() => go('hoje')}>Voltar</button></div></main>;
+  if (session.endedAt) return <main className="screen" />;
 
   const doneCount = (id: string) => sets.filter(s => s.exerciseId === id && s.kind === 'work').length;
-  const targetFor = (id: string) => slots.find(s => s.exerciseId === id)?.sets ?? FREE_SLOT.sets;
+  const targetFor = (id: string) => { const n = slots.find(s => s.exerciseId === id)?.sets ?? FREE_SLOT.sets; return deload ? deloadSets(n) : n; };
   const exerciseDone = work.length >= slot.sets;
   const nextId = order[idx + 1];
+  const plates = ex?.equipment === 'Barra' && kg > 20 ? platesFor(kg) : null;
+  const exInfo = ex ? infoFor(ex.id) : undefined;
 
   const submit = async () => {
     unlockAudio();
     if (!ex) return;
     if (editing) {
-      await updateSet(editing.id, { kg, reps, rir, kind });
+      await updateSet(editing.id, { kg, reps, rir: kind === 'warmup' ? null : rir, kind });
       setEditing(null); prefilledFor.current = '';
       return;
     }
-    await logSet({ sessionId, exerciseId: ex.id, kind, kg, reps, rir: kind === 'warmup' ? null : rir });
+    const sessionBest = Math.max(0, ...work.map(s => e1rm(s.kg, s.reps, s.rir)));
+    const entry = await logSet({ sessionId, exerciseId: ex.id, kind, kg, reps, rir: kind === 'warmup' ? null : rir });
+    if (kind === 'work' && prevBest > 0 && isRecord(entry, Math.max(prevBest, sessionBest))) {
+      setPrIds(p => new Set(p).add(entry.id));
+      toast(`Novo recorde em ${ex.name}: e1RM ${fmtNum(e1rm(kg, reps, rir), 1)} kg`);
+      navigator.vibrate?.(60);
+    }
     rest.start(kind === 'warmup' ? 60 : slot.restSec);
+    // Volta sempre ao modo de trabalho: evita gravar séries de trabalho como aquecimento por esquecimento.
+    if (kind === 'warmup') setKind('work');
   };
 
   const startEdit = (s: SetEntry) => { setEditing(s); setKg(s.kg); setReps(s.reps); setRir(s.rir); setKind(s.kind); };
@@ -98,147 +138,154 @@ export function Workout({ sessionId }: { sessionId: string }) {
 
   const changeOrder = async (mut: (o: string[]) => string[]) => db.sessions.update(sessionId, { exerciseOrder: mut([...order]) });
   const onPick = async (id: string) => {
-    if (picker === 'swap' && exId && doneCount(exId) === 0 && !mine.length) await changeOrder(o => o.map(x => (x === exId ? id : x)));
+    if (picker === 'swap' && exId && mine.length === 0) await changeOrder(o => o.map((x, i) => (i === idx ? id : x)));
     else if (picker === 'swap') { await changeOrder(o => { o.splice(idx + 1, 0, id); return o; }); setIdx(idx + 1); }
-    else { if (!order.includes(id)) await changeOrder(o => [...o, id]); setIdx(order.includes(id) ? order.indexOf(id) : order.length); }
+    else {
+      const at = order.indexOf(id);
+      if (at < 0) { await changeOrder(o => [...o, id]); setIdx(order.length); } else setIdx(at);
+    }
     setPicker(null); prefilledFor.current = '';
   };
 
   const finish = async () => {
     rest.stop();
     const kept = await finishSession(sessionId, notes.trim() || undefined);
-    go(kept ? `historico/${sessionId}` : 'hoje', true);
+    if (!kept) toast('Treino sem séries descartado.');
+    go(kept ? `historico/${seg(sessionId)}` : 'hoje', true);
   };
 
   const elapsed = (now - session.startedAt) / 1000;
+  const allWork = workSets(sets);
 
   return (
     <>
-    <main className="screen" style={{ gap: 14, paddingBottom: 16 }}>
-      <div className="row between">
-        <div className="col" style={{ gap: 2 }}>
-          <span className="eyebrow">{timer.active ? `${timer.remaining > 0 ? 'Descanso' : 'Pronto'} · ${session.name} ${fmtClock(elapsed)}` : session.name}</span>
-          <span role="timer" style={{ fontSize: 28, fontWeight: 600, letterSpacing: -0.5, color: timer.active ? (timer.remaining > 0 ? 'var(--accent)' : 'var(--good)') : undefined }}>
-            {timer.active ? (timer.remaining > 0 ? fmtClock(timer.remaining) : `+${fmtClock(-timer.remaining)}`) : fmtClock(elapsed)}
-          </span>
-        </div>
-        <div className="row">
-          <button className="icon-btn" aria-label="Sair (o treino fica guardado)" onClick={() => go('hoje')}><Icon name="back" size={20} /></button>
-          <button className="btn pill" onClick={() => setFinishing(true)}>Terminar</button>
-        </div>
-      </div>
-
-      {timer.active && (
-        <div className="row" style={{ gap: 8 }}>
-          <div className="track grow"><span style={{ width: `${Math.min(100, Math.max(0, 100 * (1 - timer.remaining / Math.max(1, timer.total))))}%` }} /></div>
-          <button className="btn sm" onClick={() => rest.add(30)}>+30s</button>
-          <button className="btn sm" onClick={() => rest.stop()}>Saltar</button>
-        </div>
-      )}
-
-      {order.length > 0 && (
-        <div className="progress" aria-label={`Exercício ${idx + 1} de ${order.length}`}>
-          {order.map((id, i) => <span key={id + i} className={i === idx ? 'cur' : doneCount(id) >= targetFor(id) ? 'done' : ''} />)}
-        </div>
-      )}
-
-      {!ex ? (
-        <section className="card">
-          <h2 className="h2">Treino livre</h2>
-          <span className="text-2">Adiciona o primeiro exercício.</span>
-          <button className="btn primary" onClick={() => setPicker('add')}>+ Adicionar exercício</button>
-        </section>
-      ) : (
-        <>
-          <section className="card">
-            <span className="label">Exercício {idx + 1} de {order.length} · {ex.muscle}</span>
-            <h1 className="title" style={{ fontSize: 30 }}>{ex.name}</h1>
-            <div className="chips">
-              <span className="chip">{slot.sets} × {slot.repMin}–{slot.repMax}</span>
-              <span className="chip">RIR {slot.rirTarget}</span>
-              <span className="chip">Descanso {fmtClock(slot.restSec)}</span>
-            </div>
-            {lastWork.length > 0 && (
-              <span className="text-2" style={{ fontSize: 13 }}>
-                Última vez ({fmtDate(lastWork[0].doneAt)}): {lastWork.map(s => `${kgTxt(s.kg)}×${s.reps}`).join(' · ')}
-              </span>
-            )}
-            {suggestion && <span className="accent" style={{ fontSize: 13 }}>{suggestion.text}</span>}
-          </section>
-
-          <div className="sets">
-            <div className="set-row head"><span>#</span><span>ANTERIOR</span><span>KG</span><span>REPS</span><span>RIR</span><span /></div>
-            {mine.map(s => {
-              const prev = lastWork[work.indexOf(s)];
-              return (
-                <button key={s.id} className={`set-row${s.kind === 'warmup' ? ' warmup' : ''}${editing?.id === s.id ? ' editing' : ''}`} onClick={() => startEdit(s)} aria-label={`Editar série ${s.setIndex + 1}`}>
-                  <span className="idx muted">{s.kind === 'warmup' ? 'A' : work.indexOf(s) + 1}</span>
-                  <span className="muted">{prev ? `${kgTxt(prev.kg)} × ${prev.reps}` : '—'}</span>
-                  <b>{kgTxt(s.kg)}</b><b>{s.reps}</b><span>{s.rir ?? '—'}</span>
-                  <svg width="22" height="22" viewBox="0 0 24 24" role="img" aria-label="Concluída"><circle cx="12" cy="12" r="11" fill={s.kind === 'warmup' ? 'var(--line)' : 'var(--accent)'} /><path d="M7 12.5l3.2 3L17 9" fill="none" stroke="var(--accent-ink)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
-                </button>
-              );
-            })}
-            {!editing && (
-              <div className="set-row active">
-                <span className="accent" style={{ fontWeight: 600 }}>{kind === 'warmup' ? 'A' : work.length + 1}</span>
-                <span className="muted">{lastWork[work.length] ? `${kgTxt(lastWork[work.length].kg)} × ${lastWork[work.length].reps}` : '—'}</span>
-                <b>{kgTxt(kg)}</b><b>{reps}</b><span>{kind === 'warmup' ? '—' : rir ?? '—'}</span>
-                <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5" fill="none" stroke="var(--muted)" strokeWidth="1.5" /></svg>
-              </div>
-            )}
+      <main className="screen" style={{ gap: 14, paddingBottom: 16 }}>
+        <div className="row between">
+          <div className="col" style={{ gap: 2, minWidth: 0 }}>
+            <span className="eyebrow ellipsis">{timer.active ? `${timer.remaining > 0 ? 'Descanso' : 'Pronto'} · ${fmtClock(elapsed)}` : session.name}</span>
+            <span role="timer" aria-label={timer.active ? 'Descanso' : 'Duração'} style={{ fontSize: 30, fontWeight: 600, letterSpacing: -0.5, color: timer.active ? (timer.remaining > 0 ? 'var(--accent)' : 'var(--good)') : undefined }}>
+              {timer.active ? (timer.remaining > 0 ? fmtClock(timer.remaining) : `+${fmtClock(-timer.remaining)}`) : fmtClock(elapsed)}
+            </span>
           </div>
+          <div className="row">
+            <button className="icon-btn" aria-label="Sair (o treino fica guardado)" onClick={() => go('hoje')}><Icon name="back" size={20} /></button>
+            <button className="btn pill" onClick={() => setFinishing(true)}>Terminar</button>
+          </div>
+        </div>
 
-          {nextId && <span className="text-2" style={{ fontSize: 14 }}><span className="label">A seguir · </span>{exercises.get(nextId)?.name}</span>}
-        </>
-      )}
+        {timer.active && (
+          <div className="row" style={{ gap: 8 }}>
+            <div className="track grow"><span style={{ width: `${Math.min(100, Math.max(0, 100 * (1 - timer.remaining / Math.max(1, timer.total))))}%` }} /></div>
+            <button className="btn sm" onClick={() => rest.add(30)}>+30s</button>
+            <button className="btn sm" onClick={() => rest.stop()}>Saltar</button>
+          </div>
+        )}
+
+        {order.length > 0 && (
+          <div className="progress" aria-label={`Exercício ${idx + 1} de ${order.length}`}>
+            {order.map((id, i) => <span key={id + i} className={i === idx ? 'cur' : doneCount(id) >= targetFor(id) ? 'done' : ''} />)}
+          </div>
+        )}
+
+        {!ex ? (
+          <section className="card hero">
+            <h2 className="h2">Treino livre</h2>
+            <span className="text-2 small">Adiciona o primeiro exercício da biblioteca.</span>
+            <button className="btn primary" onClick={() => setPicker('add')}><Icon name="plus" size={18} />Adicionar exercício</button>
+          </section>
+        ) : (
+          <>
+            <section className="card hero">
+              <div className="row between">
+                <span className="label">Exercício {idx + 1} de {order.length} · {ex.muscle}</span>
+                <button className="btn sm ghost" style={{ minHeight: 32, padding: '0 6px', color: 'var(--accent)' }} onClick={() => setInfo(true)}><Icon name="info" size={18} />Técnica</button>
+              </div>
+              <h1 className="title" style={{ fontSize: 30 }}>{ex.name}</h1>
+              <div className="chips">
+                <span className="chip gold">{slot.sets} × {slot.repMin}–{slot.repMax}</span>
+                <span className="chip">RIR {slot.rirTarget}</span>
+                <span className="chip">Descanso {fmtClock(slot.restSec)}</span>
+                {deload && <span className="chip" style={{ color: 'var(--warn)' }}>deload</span>}
+              </div>
+              {baseSlot.notes && <span className="small row" style={{ gap: 6, alignItems: 'flex-start' }}><Icon name="edit" size={15} /><span>{baseSlot.notes}</span></span>}
+              {lastWork.length > 0 && (
+                <span className="text-2 small">Última vez ({fmtDate(lastWork[0].doneAt)}): {lastWork.map(s => `${kgTxt(s.kg)}×${s.reps}`).join(' · ')}</span>
+              )}
+              {suggestion && !deload && <span className="accent small">{suggestion.text}</span>}
+              {deload && <span className="small" style={{ color: 'var(--warn)' }}>Deload: mantém a carga, faz {slot.sets} {slot.sets === 1 ? 'série' : 'séries'} longe da falha.</span>}
+            </section>
+
+            <div className="sets">
+              <div className="set-row head"><span>#</span><span>ANTERIOR</span><span>KG</span><span>REPS</span><span>RIR</span><span /></div>
+              {mine.map(s => {
+                const wi = work.indexOf(s);
+                const prev = wi >= 0 ? lastWork[wi] : undefined;
+                const pr = prIds.has(s.id);
+                return (
+                  <button key={s.id} className={`set-row${s.kind === 'warmup' ? ' warmup' : ''}${editing?.id === s.id ? ' editing' : ''}${pr ? ' pr' : ''}`} onClick={() => startEdit(s)} aria-label={`Editar série ${s.kind === 'warmup' ? 'de aquecimento' : wi + 1}`}>
+                    <span className="idx muted">{s.kind === 'warmup' ? 'A' : wi + 1}</span>
+                    <span className="muted">{prev ? `${kgTxt(prev.kg)} × ${prev.reps}` : '—'}</span>
+                    <b>{kgTxt(s.kg)}</b><b>{s.reps}</b><span>{s.rir ?? '—'}</span>
+                    {pr ? <span className="accent" aria-label="Recorde"><Icon name="trophy" size={20} /></span>
+                      : <svg width="22" height="22" viewBox="0 0 24 24" role="img" aria-label="Concluída"><circle cx="12" cy="12" r="11" fill={s.kind === 'warmup' ? 'var(--surface-3)' : 'var(--accent)'} /><path d="M7 12.5l3.2 3L17 9" fill="none" stroke={s.kind === 'warmup' ? 'var(--text-2)' : 'var(--accent-ink)'} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>}
+                  </button>
+                );
+              })}
+              {!editing && (
+                <div className="set-row active" aria-label="Próxima série">
+                  <span className="accent" style={{ fontWeight: 600 }}>{kind === 'warmup' ? 'A' : work.length + 1}</span>
+                  <span className="muted">{kind === 'work' && lastWork[work.length] ? `${kgTxt(lastWork[work.length].kg)} × ${lastWork[work.length].reps}` : '—'}</span>
+                  <b>{kgTxt(kg)}</b><b>{reps}</b><span>{kind === 'warmup' ? '—' : rir ?? '—'}</span>
+                  <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5" fill="none" stroke="var(--muted)" strokeWidth="1.5" /></svg>
+                </div>
+              )}
+            </div>
+            {plates && (
+              <span className="muted small"><Icon name="calc" size={14} /> Por lado (barra 20 kg): <span className="text-2">{plates.perSide.map(p => kgTxt(p)).join(' + ') || '—'}</span>
+                {Math.abs(plates.remainder) > 0.01 && <span style={{ color: 'var(--warn)' }}> · faltam {kgTxt(plates.remainder)} kg</span>}</span>
+            )}
+            {nextId && <span className="text-2 small"><span className="label">A seguir · </span>{exercises.get(nextId)?.name}</span>}
+          </>
+        )}
       </main>
 
       <div className="dock">
-      {ex && (
-        <>
-          <div className="grid2">
-            <Stepper label="Carga em kg" value={kg} onChange={setKg} step={ex.increment || 1} unit="kg" />
-            <Stepper label="Repetições" value={reps} onChange={v => setReps(Math.round(v))} step={1} unit="reps" decimals={0} />
-          </div>
-
-          <div className="seg" role="group" aria-label="Repetições em reserva">
-            <button aria-pressed={kind === 'warmup'} style={{ flex: 'none', width: 64, ...(kind === 'warmup' ? { background: 'var(--warn)', borderColor: 'var(--warn)', color: 'var(--accent-ink)' } : {}) }}
-              aria-label="Marcar como aquecimento" onClick={() => setKind(kind === 'warmup' ? 'work' : 'warmup')}>Aquec.</button>
-            {[0, 1, 2, 3, 4].map(v => (
-              <button key={v} aria-pressed={kind === 'work' && rir === v} disabled={kind === 'warmup'} onClick={() => setRir(v)}>{v === 4 ? '4+' : v}</button>
-            ))}
-          </div>
-
-
-          {editing ? (
-            <div className="col">
-              <button className="btn primary" onClick={submit}>Guardar alteração</button>
-              <div className="grid2">
-                <button className="btn" onClick={cancelEdit}>Cancelar</button>
-                <button className="btn danger" onClick={async () => { await deleteSet(editing.id); cancelEdit(); }}><Icon name="trash" size={18} />Apagar série</button>
+        {ex && (
+          <>
+            <div className="grid2">
+              <Stepper label="Carga em kg" value={kg} onChange={setKg} step={ex.increment || 1} unit="kg" />
+              <Stepper label="Repetições" value={reps} onChange={v => setReps(Math.round(v))} step={1} unit="reps" decimals={0} />
+            </div>
+            <div className="seg" role="group" aria-label="Repetições em reserva">
+              <button aria-pressed={kind === 'warmup'} style={{ flex: 'none', width: 66, ...(kind === 'warmup' ? { background: 'var(--warn)', borderColor: 'var(--warn)', color: 'var(--accent-ink)' } : {}) }}
+                aria-label="Marcar como aquecimento" onClick={() => setKind(kind === 'warmup' ? 'work' : 'warmup')}>Aquec.</button>
+              {[0, 1, 2, 3, 4].map(v => (
+                <button key={v} aria-label={`RIR ${v === 4 ? '4 ou mais' : v}`} aria-pressed={kind === 'work' && rir === v} disabled={kind === 'warmup'} onClick={() => setRir(v)}>{v === 4 ? '4+' : v}</button>
+              ))}
+            </div>
+            {editing ? (
+              <div className="grid3" style={{ gridTemplateColumns: '1fr 1fr 1.4fr' }}>
+                <button className="btn" style={{ minHeight: 56 }} onClick={cancelEdit}>Cancelar</button>
+                <button className="btn danger" style={{ minHeight: 56 }} onClick={async () => { await deleteSet(editing.id); cancelEdit(); }} aria-label="Apagar série"><Icon name="trash" size={18} />Apagar</button>
+                <button className="btn primary" onClick={submit}>Guardar</button>
               </div>
-            </div>
-          ) : exerciseDone && nextId && kind === 'work' ? (
-            <div className="grid2" style={{ gridTemplateColumns: '1fr 1.4fr' }}>
-              <button className="btn" style={{ minHeight: 56 }} onClick={submit}>Série extra</button>
-              <button className="btn primary" onClick={() => setIdx(idx + 1)}>Seguinte <Icon name="next" size={18} /></button>
-            </div>
-          ) : (
-            <button className="btn primary" onClick={submit}>
-              {kind === 'warmup' ? 'Registar aquecimento' : `Registar série ${work.length + 1}`}
-            </button>
-          )}
-        </>
-      )}
-
-
-        <div className="row">
+            ) : exerciseDone && kind === 'work' ? (
+              <div className="grid2" style={{ gridTemplateColumns: '1fr 1.4fr' }}>
+                <button className="btn" style={{ minHeight: 56 }} onClick={submit}>Série extra</button>
+                {nextId
+                  ? <button className="btn primary" onClick={() => setIdx(idx + 1)}>Seguinte <Icon name="next" size={18} /></button>
+                  : <button className="btn primary" onClick={() => setFinishing(true)}>Terminar treino</button>}
+              </div>
+            ) : (
+              <button className="btn primary" onClick={submit}>{kind === 'warmup' ? 'Registar aquecimento' : `Registar série ${work.length + 1}`}</button>
+            )}
+          </>
+        )}
+        <div className="row" style={{ gap: 8 }}>
           <button className="icon-btn" aria-label="Exercício anterior" disabled={idx === 0} onClick={() => setIdx(Math.max(0, idx - 1))}><Icon name="back" size={20} /></button>
           <button className="btn sm grow" onClick={() => setPicker('swap')} disabled={!ex}><Icon name="swap" size={18} />Trocar</button>
           <button className="btn sm grow" onClick={() => setPicker('add')}><Icon name="plus" size={18} />Exercício</button>
-          <button className="icon-btn" aria-label="Exercício seguinte" disabled={idx >= order.length - 1}
-            style={exerciseDone && nextId ? { borderColor: 'var(--accent)', color: 'var(--accent)' } : undefined}
+          <button className={`icon-btn${exerciseDone && nextId ? ' pressed' : ''}`} aria-label="Exercício seguinte" disabled={idx >= order.length - 1}
             onClick={() => setIdx(Math.min(order.length - 1, idx + 1))}><Icon name="next" size={20} /></button>
         </div>
       </div>
@@ -246,13 +293,26 @@ export function Workout({ sessionId }: { sessionId: string }) {
       <ExercisePicker open={picker !== null} onClose={() => setPicker(null)} onPick={e => onPick(e.id)}
         title={picker === 'swap' ? 'Trocar exercício' : 'Adicionar exercício'} />
 
+      <Sheet open={info && !!ex} onClose={() => setInfo(false)} title={ex?.name ?? ''}>
+        {ex && <MuscleMap primary={ex.muscle} secondary={ex.secondary?.length ? ex.secondary : exInfo?.secondary ?? []} />}
+        {exInfo && <><span className="label">Como se faz</span><ol className="steps">{exInfo.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
+          <span className="label">Erros comuns</span><ul className="dots">{exInfo.mistakes.map((s, i) => <li key={i}>{s}</li>)}</ul></>}
+        {ex?.notes && <><span className="label">As tuas notas</span><span className="text-2" style={{ whiteSpace: 'pre-wrap' }}>{ex.notes}</span></>}
+        {ex && <button className="btn" onClick={() => { setInfo(false); go(`exercicios/${seg(ex.id)}`); }}>Abrir ficha completa (fotos e vídeos)</button>}
+      </Sheet>
+
       <Sheet open={finishing} onClose={() => setFinishing(false)} title="Terminar treino">
-        <span className="text-2">{sets.filter(s => s.kind === 'work').length} séries de trabalho registadas em {fmtClock(elapsed)}.
-          {sets.length === 0 && ' Sem séries — o treino será descartado.'}</span>
+        <div className="grid3">
+          <div className="card tight"><span className="stat-l">Duração</span><span className="stat-v">{fmtClock(elapsed)}</span></div>
+          <div className="card tight"><span className="stat-l">Séries</span><span className="stat-v">{allWork.length}</span></div>
+          <div className="card tight"><span className="stat-l">Volume</span><span className="stat-v">{fmtNum(volume(sets) / 1000, 2)} t</span></div>
+        </div>
+        {prIds.size > 0 && <span className="accent"><Icon name="trophy" size={16} /> {prIds.size} {prIds.size === 1 ? 'recorde' : 'recordes'} neste treino</span>}
+        {sets.length === 0 && <span className="banner">Sem séries registadas — o treino será descartado.</span>}
         <label className="field"><span>Notas (opcional)</span>
           <textarea className="input" value={notes} onChange={e => setNotes(e.target.value)} placeholder="Sensações, dores, sono, ajustes para a próxima…" />
         </label>
-        <button className="btn primary" onClick={finish}>Terminar e guardar</button>
+        <button className="btn primary" onClick={finish}>{sets.length === 0 ? 'Descartar treino' : 'Terminar e guardar'}</button>
         <button className="btn" onClick={() => setFinishing(false)}>Continuar a treinar</button>
       </Sheet>
     </>
