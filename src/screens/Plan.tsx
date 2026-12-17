@@ -198,9 +198,9 @@ function PlansSheet({ open, plans, onClose, onNew }: { open: boolean; plans: Pla
           </button>
         ))}
       </div>
-      <div className="grid2">
-        <button className="btn" onClick={onNew}><Icon name="plus" size={18} />Do zero</button>
-        <button className="btn primary" onClick={() => { onClose(); go('gerador'); }}><Icon name="calc" size={18} />Gerar à medida</button>
+      <div className="col">
+        <button className="btn primary block" onClick={() => { onClose(); go('gerador'); }}><Icon name="calc" size={18} />Gerar plano à medida</button>
+        <button className="btn block" onClick={onNew}><Icon name="plus" size={18} />Criar do zero</button>
       </div>
     </Sheet>
   );

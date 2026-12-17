@@ -57,7 +57,7 @@ test('gerador: questionário → pré-visualização → plano criado e editáve
 
   // respostas ficam guardadas para a próxima vez
   await page.getByRole('button', { name: /Planos · 1/ }).click();
-  await page.getByRole('button', { name: 'Gerar à medida' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Gerar plano à medida' }).click();
   await expect(page.getByRole('radio', { name: /Força \+ hipertrofia/ })).toHaveAttribute('aria-checked', 'true');
   done();
 });

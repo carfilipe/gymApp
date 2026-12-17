@@ -166,6 +166,34 @@ test.describe('scroll', () => {
     await expect(page.getByRole('navigation')).toBeInViewport();
   });
 
+  test('folha de planos fica por cima da barra de separadores e fecha-se', async ({ page }) => {
+    await open(page);
+    await createPlan(page, []);
+    await page.getByRole('button', { name: /^Planos/ }).click();
+    const sheet = page.getByRole('dialog', { name: 'Os teus planos' });
+    // fora do ecrã com scroll (senão o iOS põe a barra de separadores por cima)
+    expect(await sheet.evaluate(el => el.parentElement!.parentElement === document.body)).toBe(true);
+    // nenhum botão da folha está tapado: o elemento no centro de cada um é o próprio botão
+    const covered = await sheet.locator('button').evaluateAll(bs => bs.filter(b => {
+      const r = b.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return !hit || !b.contains(hit);
+    }).map(b => b.textContent));
+    expect(covered).toEqual([]);
+    // arrastar a pega para baixo fecha
+    const head = await sheet.locator('.grabber').boundingBox();
+    await page.mouse.move(head!.x + 20, head!.y + 2);
+    await page.mouse.down();
+    await page.mouse.move(head!.x + 20, head!.y + 200, { steps: 6 });
+    await page.mouse.up();
+    await expect(sheet).toHaveCount(0);
+    // tocar fora também fecha
+    await page.getByRole('button', { name: /^Planos/ }).click();
+    await expect(sheet).toBeVisible();
+    await page.mouse.click(200, 250);
+    await expect(sheet).toHaveCount(0);
+  });
+
   test('treino ativo: botão de registar sempre visível sem scroll', async ({ page }) => {
     await open(page);
     await createPlan(page, ['Peck deck']);
