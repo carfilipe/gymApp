@@ -1,3 +1,51 @@
-# gymApp
+# Forja — registo de treino (iPhone)
 
-App pessoal de registo de treinos para iPhone.
+App pessoal para planear, registar e acompanhar treinos de ginásio, pensada para ser usada **durante o treino**, com uma mão e o mínimo de toques.
+
+- **Treino ativo:** vês o exercício, o alvo (séries × gama de reps, RIR, descanso), o que fizeste na última vez e a sugestão de carga. Registas cada série com steppers grandes (ou escrevendo o número), RIR com um toque, aquecimentos à parte. O descanso arranca sozinho.
+- **Progressão automática:** dupla progressão com RIR — quando todas as séries chegam ao topo da gama, sugere subir a carga pelo incremento do exercício.
+- **Plano:** mesociclo com N semanas, dias em rotação (PPL, Upper/Lower…), exercícios com séries, gama de reps, RIR e descanso. Vários planos, duplicar, reiniciar mesociclo.
+- **Evolução:** 1RM estimado por exercício (Epley ajustado ao RIR), recordes, séries por músculo esta semana vs. a anterior, frequência semanal.
+- **Histórico:** todos os treinos com séries, volume, duração e notas.
+- **Dados:** 100 % locais (IndexedDB), offline. Backup/restauro em JSON e exportação CSV (folha de partilha do iPhone → Ficheiros / iCloud Drive).
+
+## Instalar no iPhone
+
+1. Abrir o endereço do GitHub Pages no **Safari** (ver *Publicação*).
+2. Partilhar → **Adicionar ao ecrã principal**.
+3. Abrir sempre pelo ícone (ecrã inteiro, offline, armazenamento persistente).
+
+## Publicação
+
+O workflow `.github/workflows/deploy.yml` corre os testes, compila e publica no GitHub Pages a cada push para `main`.
+Se for a primeira vez: *Settings → Pages → Source: GitHub Actions*. O endereço fica `https://<utilizador>.github.io/gymApp/`.
+
+> Nota: GitHub Pages num repositório **privado** exige plano GitHub Pro. Alternativas gratuitas: tornar o repositório público (os dados de treino **não** vão para o repositório — vivem só no iPhone) ou publicar no Netlify/Cloudflare Pages.
+
+## Desenvolvimento
+
+```bash
+npm install
+npm run dev       # servidor local
+npm test          # testes da lógica de progressão e estatísticas
+npm run build     # build de produção (dist/)
+```
+
+Stack: React + TypeScript + Vite, Dexie (IndexedDB), vite-plugin-pwa (service worker/offline).
+
+### Estrutura
+
+```
+src/
+  db/          tipos, base de dados (Dexie), ações, dados iniciais
+  domain/      lógica pura e testada: progressão, e1RM, estatísticas
+  components/  stepper, temporizador de descanso, gráfico, folhas modais
+  screens/     Hoje, Treino, Plano, Evolução, Histórico, Definições
+  styles/      tema (direção visual A · Noir & Ouro, em variáveis CSS)
+```
+
+### Riscos conhecidos
+
+- **Dados só no dispositivo.** Se apagares a app do ecrã principal ou os dados do Safari, perdes tudo o que não estiver em backup. A app avisa quando o último backup tem mais de 14 dias.
+- **Temporizador em segundo plano.** O iOS suspende PWAs em segundo plano: o descanso é calculado por timestamps (fica certo ao voltar), mas o aviso sonoro só toca com a app aberta. Notificações nativas / Live Activity exigem app nativa (SwiftUI).
+- **Mudanças ao esquema da BD** têm de ser feitas com nova `version()` no Dexie e migração — nunca alterar a versão existente.
