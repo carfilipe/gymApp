@@ -4,6 +4,7 @@ import { parse } from './router';
 describe('router', () => {
   it('rotas conhecidas', () => {
     expect(parse('#/plano')).toEqual({ name: 'plano' });
+    expect(parse('#/gerador')).toEqual({ name: 'gerador' });
     expect(parse('#/treino/abc')).toEqual({ name: 'treino', id: 'abc' });
     expect(parse('#/historico')).toEqual({ name: 'historico' });
     expect(parse('#/historico/x1')).toEqual({ name: 'sessao', id: 'x1' });

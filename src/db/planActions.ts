@@ -1,5 +1,5 @@
 import { db, uid } from './db';
-import type { Plan, PlanDay } from './types';
+import type { Plan, PlanDay, PlanSlot } from './types';
 
 const nextOrder = (xs: { order: number }[]) => (xs.length ? Math.max(...xs.map(x => x.order)) + 1 : 0);
 
@@ -106,4 +106,31 @@ export async function moveItem(table: 'planDays' | 'planSlots', id: string, dir:
     [xs[i], xs[j]] = [xs[j], xs[i]];
     await Promise.all(xs.map((x, k) => (x.order !== k ? t.update(x.id, { order: k }) : null)));
   });
+}
+
+export interface PlanTemplate {
+  name: string;
+  weeks: number;
+  days: { name: string; slots: Omit<PlanSlot, 'id' | 'dayId' | 'order'>[] }[];
+}
+
+/** Cria (e ativa) um plano completo numa só transação: ou fica tudo gravado ou nada. */
+export async function createPlanFromTemplate(t: PlanTemplate): Promise<string> {
+  const name = t.name.trim();
+  if (!name) throw new Error('Dá um nome ao plano.');
+  if (!Number.isInteger(t.weeks) || t.weeks < 1 || t.weeks > 16) throw new Error('Semanas entre 1 e 16.');
+  if (t.days.length < 1 || t.days.length > 7) throw new Error('Entre 1 e 7 dias.');
+  const id = uid();
+  await db.transaction('rw', db.plans, db.planDays, db.planSlots, db.exercises, async () => {
+    const ids = new Set(await db.exercises.toCollection().primaryKeys());
+    for (const d of t.days) for (const s of d.slots) if (!ids.has(s.exerciseId)) throw new Error(`Exercício em falta na biblioteca: ${s.exerciseId}`);
+    await db.plans.toCollection().modify({ active: 0 });
+    await db.plans.add({ id, name, active: 1, weeks: t.weeks, startedAt: Date.now() });
+    for (const [order, d] of t.days.entries()) {
+      const dayId = uid();
+      await db.planDays.add({ id: dayId, planId: id, order, name: d.name.trim() || `Dia ${order + 1}` });
+      await db.planSlots.bulkAdd(d.slots.map((s, i) => ({ ...s, id: uid(), dayId, order: i })));
+    }
+  });
+  return id;
 }

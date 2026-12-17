@@ -8,5 +8,7 @@ PWA pessoal de registo de treino para iPhone. Utilizador experiente no ginásio;
 - UI em português de Portugal. Alvos de toque ≥ 44 px. Tema em variáveis CSS (`src/styles/theme.css`).
 - Scroll: só `.screen` e `.sheet` fazem scroll (`#root` é fixo). Filhos diretos têm `flex-shrink: 0` — não remover, senão as listas encolhem e cortam conteúdo.
 - Biblioteca: `src/db/seed.ts` + `src/domain/libraryExtra.ts` + `exerciseInfo.ts`. `seedLibrary` só acrescenta ids em falta; nunca sobrescreve exercícios editados. Ids são estáveis (referenciados pelo histórico).
-- Não criar planos de exemplo: o utilizador cria os seus.
+- Não criar planos de exemplo: o utilizador cria os seus (à mão ou com o gerador).
+- Gerador (`src/domain/generator.ts`): slots por padrão de movimento com candidatos por ordem de preferência; ids têm de existir na biblioteca (teste garante). Mudanças à lógica → manter os testes de volume equilibrado e tempo por sessão.
+- Animações (`src/domain/motion.ts`): posturas por ângulos (cinemática direta + inversa para mãos/pés fixos). Exercício novo na biblioteca → mapear em `BY_EXERCISE` (o teste falha se faltar). Rever visualmente com uma galeria antes de mudar posturas.
 - Antes de commit: `npm test && npm run build && npm run e2e`.

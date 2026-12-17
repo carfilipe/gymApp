@@ -2,7 +2,9 @@ import Dexie from 'dexie';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db, EXAMPLE_PLAN_NAME, exportBackup, ForjaDB, importBackup, setsToCsv, validateBackup } from './db';
 import { deleteSet, finishSession, lastSetsFor, logSet, nextDay, openSession, startSession } from './actions';
-import { activatePlan, addDay, addSlot, createPlan, deleteDay, deletePlan, duplicateDay, duplicatePlan, moveItem } from './planActions';
+import { activatePlan, addDay, addSlot, createPlan, createPlanFromTemplate, deleteDay, deletePlan, duplicateDay, duplicatePlan, moveItem } from './planActions';
+import { DEFAULT_ANSWERS, generatePlan } from '../domain/generator';
+import { LIBRARY } from './seed';
 import { LIBRARY_IDS, seedLibrary } from './seed';
 
 beforeEach(async () => {
@@ -86,6 +88,27 @@ describe('planos', () => {
     expect(await db.planSlots.where('dayId').equals(d.id).count()).toBe(0);
     expect(await db.sets.count()).toBe(1);
     expect((await db.plans.get(b))!.active).toBe(1);
+  });
+});
+
+describe('plano gerado', () => {
+  it('grava o plano gerado completo e ativa-o', async () => {
+    const old = await mkPlan();
+    const g = generatePlan({ ...DEFAULT_ANSWERS, days: 4 }, LIBRARY, 0);
+    const id = await createPlanFromTemplate(g);
+    expect((await db.plans.get(id))?.active).toBe(1);
+    expect((await db.plans.get(old))?.active).toBe(0);
+    const days = await db.planDays.where('planId').equals(id).sortBy('order');
+    expect(days.map(d => d.name)).toEqual(g.days.map(d => d.name));
+    const slots = await db.planSlots.where('dayId').equals(days[0].id).sortBy('order');
+    expect(slots.map(s => s.exerciseId)).toEqual(g.days[0].slots.map(s => s.exerciseId));
+    expect(slots.map(s => s.order)).toEqual(slots.map((_, i) => i));
+  });
+  it('não grava nada se algum exercício não existir', async () => {
+    await expect(createPlanFromTemplate({ name: 'X', weeks: 4, days: [{ name: 'A', slots: [{ exerciseId: 'nao-existe', sets: 3, repMin: 8, repMax: 12, rirTarget: 2, restSec: 90 }] }] }))
+      .rejects.toThrow(/em falta/);
+    expect(await db.plans.count()).toBe(0);
+    expect(await db.planDays.count()).toBe(0);
   });
 });
 

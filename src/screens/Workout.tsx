@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ExercisePicker } from '../components/ExercisePicker';
 import { Icon } from '../components/Icon';
 import { MuscleMap } from '../components/MuscleMap';
+import { ExerciseAnimation } from '../components/ExerciseAnimation';
 import { rest, unlockAudio, useRest } from '../components/RestTimer';
 import { Sheet } from '../components/Sheet';
 import { Stepper } from '../components/Stepper';
@@ -294,6 +295,7 @@ export function Workout({ sessionId }: { sessionId: string }) {
         title={picker === 'swap' ? 'Trocar exercício' : 'Adicionar exercício'} />
 
       <Sheet open={info && !!ex} onClose={() => setInfo(false)} title={ex?.name ?? ''}>
+        {ex && <ExerciseAnimation exercise={ex} secondary={ex.secondary?.length ? ex.secondary : exInfo?.secondary ?? []} />}
         {ex && <MuscleMap primary={ex.muscle} secondary={ex.secondary?.length ? ex.secondary : exInfo?.secondary ?? []} />}
         {exInfo && <><span className="label">Como se faz</span><ol className="steps">{exInfo.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
           <span className="label">Erros comuns</span><ul className="dots">{exInfo.mistakes.map((s, i) => <li key={i}>{s}</li>)}</ul></>}

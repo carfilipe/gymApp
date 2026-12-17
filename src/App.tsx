@@ -10,6 +10,7 @@ import { Progress } from './screens/Progress';
 import { History, SessionDetail } from './screens/History';
 import { Settings } from './screens/Settings';
 import { ExerciseDetail, Exercises } from './screens/Exercises';
+import { Generator } from './screens/Generator';
 
 const TABS = [
   { path: 'hoje', label: 'Hoje', icon: 'today' },
@@ -19,7 +20,7 @@ const TABS = [
   { path: 'historico', label: 'Histórico', icon: 'history' }
 ] as const;
 
-const TAB_OF: Record<string, string> = { sessao: 'historico', definicoes: 'hoje', exercicio: 'exercicios' };
+const TAB_OF: Record<string, string> = { sessao: 'historico', definicoes: 'hoje', exercicio: 'exercicios', gerador: 'plano' };
 
 export function App() {
   const route = useRoute();
@@ -48,6 +49,7 @@ export function App() {
       {route.name === 'historico' && <History />}
       {route.name === 'sessao' && <SessionDetail id={route.id} />}
       {route.name === 'definicoes' && <Settings />}
+      {route.name === 'gerador' && <Generator />}
       <nav className="tabs" aria-label="Navegação principal">
         {TABS.map(t => (
           <button key={t.path} className="tab" aria-current={tab === t.path ? 'page' : undefined} onClick={() => go(t.path)}>

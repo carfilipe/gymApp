@@ -10,6 +10,7 @@ import type { Plan, PlanDay, PlanSlot } from '../db/types';
 import { fmtClock } from '../domain/format';
 import { isDeloadWeek } from '../domain/progression';
 import { mesoWeek } from '../domain/stats';
+import { go } from '../router';
 
 export function PlanScreen() {
   const data = useLiveQuery(async () => {
@@ -46,8 +47,9 @@ export function PlanScreen() {
         <section className="card hero" style={{ alignItems: 'flex-start' }}>
           <span className="eyebrow">Começa aqui</span>
           <h2 className="h2">Cria o teu plano</h2>
-          <span className="text-2 small">Define o nome, a duração do mesociclo e os dias (ex.: Push / Pull / Legs, Upper / Lower). Depois escolhes os exercícios da biblioteca para cada dia.</span>
-          <button className="btn primary block" onClick={() => setWizard(true)}><Icon name="plus" size={18} />Criar plano</button>
+          <span className="text-2 small">Responde a 9 perguntas (objetivo, dias, tempo, equipamento, prioridades, limitações) e o gerador monta um plano à tua medida, que depois podes editar. Ou cria do zero e escolhes tu cada exercício.</span>
+          <button className="btn primary block" onClick={() => go('gerador')}><Icon name="calc" size={18} />Gerar plano à medida</button>
+          <button className="btn block" onClick={() => setWizard(true)}><Icon name="plus" size={18} />Criar do zero</button>
         </section>
       ) : (
         <>
@@ -196,7 +198,10 @@ function PlansSheet({ open, plans, onClose, onNew }: { open: boolean; plans: Pla
           </button>
         ))}
       </div>
-      <button className="btn primary" onClick={onNew}><Icon name="plus" size={18} />Novo plano</button>
+      <div className="grid2">
+        <button className="btn" onClick={onNew}><Icon name="plus" size={18} />Do zero</button>
+        <button className="btn primary" onClick={() => { onClose(); go('gerador'); }}><Icon name="calc" size={18} />Gerar à medida</button>
+      </div>
     </Sheet>
   );
 }
