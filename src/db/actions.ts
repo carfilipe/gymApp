@@ -1,0 +1,86 @@
+import { db, uid } from './db';
+import type { PlanDay, PlanSlot, Session, SetEntry, SetKind } from './types';
+
+export async function activePlan() {
+  return db.plans.where('active').equals(1).first();
+}
+
+export async function planDays(planId: string): Promise<PlanDay[]> {
+  return db.planDays.where('planId').equals(planId).sortBy('order');
+}
+
+export async function daySlots(dayId: string): Promise<PlanSlot[]> {
+  return db.planSlots.where('dayId').equals(dayId).sortBy('order');
+}
+
+export async function openSession(): Promise<Session | undefined> {
+  const all = await db.sessions.orderBy('startedAt').reverse().limit(5).toArray();
+  return all.find(s => !s.endedAt);
+}
+
+/** Próximo dia do plano: o seguinte ao último dia concluído (rotação). */
+export async function nextDay(): Promise<PlanDay | undefined> {
+  const plan = await activePlan();
+  if (!plan) return undefined;
+  const days = await planDays(plan.id);
+  if (days.length === 0) return undefined;
+  const dayIds = new Set(days.map(d => d.id));
+  const done = await db.sessions.orderBy('startedAt').reverse().filter(s => !!s.endedAt && !!s.planDayId && dayIds.has(s.planDayId)).first();
+  if (!done) return days[0];
+  const i = days.findIndex(d => d.id === done.planDayId);
+  return days[(i + 1) % days.length];
+}
+
+export async function startSession(day?: PlanDay): Promise<string> {
+  const existing = await openSession();
+  if (existing) return existing.id;
+  const slots = day ? await daySlots(day.id) : [];
+  const id = uid();
+  await db.sessions.add({ id, planDayId: day?.id, name: day?.name ?? 'Treino livre', startedAt: Date.now(), exerciseOrder: slots.map(s => s.exerciseId) });
+  return id;
+}
+
+export async function logSet(p: { sessionId: string; exerciseId: string; kind: SetKind; kg: number; reps: number; rir: number | null }): Promise<SetEntry> {
+  return db.transaction('rw', db.sets, async () => {
+    const n = await db.sets.where('[sessionId+exerciseId]').equals([p.sessionId, p.exerciseId]).count();
+    const entry: SetEntry = { id: uid(), setIndex: n, doneAt: Date.now(), ...p };
+    await db.sets.add(entry);
+    return entry;
+  });
+}
+
+export async function updateSet(id: string, patch: Partial<Pick<SetEntry, 'kg' | 'reps' | 'rir' | 'kind'>>) {
+  await db.sets.update(id, patch);
+}
+
+export async function deleteSet(id: string) {
+  await db.transaction('rw', db.sets, async () => {
+    const s = await db.sets.get(id);
+    if (!s) return;
+    await db.sets.delete(id);
+    const rest = await db.sets.where('[sessionId+exerciseId]').equals([s.sessionId, s.exerciseId]).sortBy('doneAt');
+    await Promise.all(rest.map((x, i) => (x.setIndex !== i ? db.sets.update(x.id, { setIndex: i }) : null)));
+  });
+}
+
+export async function finishSession(id: string, notes?: string) {
+  const count = await db.sets.where('sessionId').equals(id).count();
+  if (count === 0) { await db.sessions.delete(id); return false; }
+  await db.sessions.update(id, { endedAt: Date.now(), notes });
+  return true;
+}
+
+export async function deleteSession(id: string) {
+  await db.transaction('rw', db.sessions, db.sets, async () => {
+    await db.sets.where('sessionId').equals(id).delete();
+    await db.sessions.delete(id);
+  });
+}
+
+/** Séries da sessão anterior mais recente (concluída) em que o exercício foi feito. */
+export async function lastSetsFor(exerciseId: string, beforeSessionId?: string): Promise<SetEntry[]> {
+  const recent = await db.sets.where('[exerciseId+doneAt]').between([exerciseId, 0], [exerciseId, Infinity]).reverse().limit(60).toArray();
+  const sid = recent.find(s => s.sessionId !== beforeSessionId)?.sessionId;
+  if (!sid) return [];
+  return recent.filter(s => s.sessionId === sid).sort((a, b) => a.setIndex - b.setIndex);
+}

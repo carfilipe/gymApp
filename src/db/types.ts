@@ -1,0 +1,91 @@
+export type Id = string;
+
+export type Muscle =
+  | 'Peito' | 'Costas' | 'Ombros' | 'Bíceps' | 'Tríceps' | 'Antebraço'
+  | 'Quadríceps' | 'Isquiotibiais' | 'Glúteos' | 'Gémeos' | 'Abdominais' | 'Trapézio' | 'Outro';
+
+export const MUSCLES: Muscle[] = [
+  'Peito', 'Costas', 'Ombros', 'Bíceps', 'Tríceps', 'Antebraço',
+  'Quadríceps', 'Isquiotibiais', 'Glúteos', 'Gémeos', 'Abdominais', 'Trapézio', 'Outro'
+];
+
+export type Equipment = 'Barra' | 'Halteres' | 'Máquina' | 'Cabo' | 'Peso corporal' | 'Smith' | 'Outro';
+export const EQUIPMENT: Equipment[] = ['Barra', 'Halteres', 'Máquina', 'Cabo', 'Peso corporal', 'Smith', 'Outro'];
+
+export interface Exercise {
+  id: Id;
+  name: string;
+  muscle: Muscle;
+  equipment: Equipment;
+  /** Incremento de carga usado na progressão (kg). */
+  increment: number;
+  notes?: string;
+  archived?: 0 | 1;
+}
+
+export interface Plan {
+  id: Id;
+  name: string;
+  /** 1 = plano ativo (só um de cada vez). */
+  active: 0 | 1;
+  /** Duração do mesociclo em semanas (inclui deload). */
+  weeks: number;
+  startedAt: number;
+}
+
+export interface PlanDay {
+  id: Id;
+  planId: Id;
+  order: number;
+  name: string;
+}
+
+export interface PlanSlot {
+  id: Id;
+  dayId: Id;
+  exerciseId: Id;
+  order: number;
+  sets: number;
+  repMin: number;
+  repMax: number;
+  rirTarget: number;
+  restSec: number;
+  notes?: string;
+}
+
+export interface Session {
+  id: Id;
+  planDayId?: Id;
+  name: string;
+  startedAt: number;
+  endedAt?: number;
+  notes?: string;
+  /** Ordem dos exercícios nesta sessão (permite trocar/adicionar sem mexer no plano). */
+  exerciseOrder: Id[];
+}
+
+export type SetKind = 'work' | 'warmup';
+
+export interface SetEntry {
+  id: Id;
+  sessionId: Id;
+  exerciseId: Id;
+  setIndex: number;
+  kind: SetKind;
+  kg: number;
+  reps: number;
+  rir: number | null;
+  doneAt: number;
+}
+
+export interface Backup {
+  app: 'forja';
+  schema: number;
+  exportedAt: string;
+  exercises: Exercise[];
+  plans: Plan[];
+  planDays: PlanDay[];
+  planSlots: PlanSlot[];
+  sessions: Session[];
+  sets: SetEntry[];
+}
