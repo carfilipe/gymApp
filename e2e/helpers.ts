@@ -18,7 +18,7 @@ export const tab = (page: Page, name: string) => page.getByRole('navigation').ge
 /** Cria um plano "Teste" com Push/Pull/Legs e N exercícios no Push. */
 export async function createPlan(page: Page, exercises: string[]) {
   await tab(page, 'Plano').click();
-  await page.getByRole('button', { name: 'Criar plano' }).click();
+  await page.getByRole('button', { name: 'Criar do zero' }).click();
   await page.getByLabel('Nome do plano').fill('Teste');
   await page.getByRole('button', { name: 'Push / Pull / Legs' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Criar plano' }).click();

@@ -22,6 +22,8 @@ export interface Exercise {
   notes?: string;
   /** Músculos secundários (só para exercícios criados pelo utilizador; os da biblioteca vêm de exerciseInfo). */
   secondary?: Muscle[];
+  /** Animação escolhida pelo utilizador (id de `MOTIONS`); sem valor usa a da biblioteca ou a genérica do músculo. */
+  motion?: string;
   /** 1 = criado pelo utilizador. */
   custom?: 0 | 1;
   archived?: 0 | 1;

@@ -4,6 +4,8 @@ App pessoal para planear, registar e acompanhar treinos de ginásio, pensada par
 
 - **Treino ativo:** vês o exercício, o alvo (séries × gama de reps, RIR, descanso), o que fizeste na última vez e a sugestão de carga. Registas cada série com steppers grandes (ou escrevendo o número), RIR com um toque, aquecimentos à parte. O descanso arranca sozinho.
 - **Progressão automática:** dupla progressão com RIR — quando todas as séries chegam ao topo da gama, sugere subir a carga pelo incremento do exercício.
+- **Gerador de planos à medida:** 9 perguntas (objetivo, dias, tempo por sessão, experiência, equipamento, prioridades, zonas a poupar, divisão, mesociclo) → plano completo com volume semanal equilibrado por músculo, compostos primeiro, reps/RIR/descanso pelo objetivo e encaixado no tempo disponível. Pré-visualização com volume semanal, "outra variação" e depois é 100 % editável.
+- **Animações dos exercícios:** cada um dos 111 exercícios tem uma animação esquemática do movimento (boneco com o músculo principal a dourado e os secundários translúcidos), desenhada no próprio iPhone — sem imagens nem internet. Exercícios criados por ti podem escolher a animação.
 - **Plano (criado por ti):** assistente para criar o plano (nome, semanas, divisão, dias). Mesociclo com N semanas e semana de deload automática, dias em rotação, exercícios com séries, gama de reps, RIR, descanso e notas. Vários planos, duplicar plano/dia, reordenar, reiniciar mesociclo.
 - **Biblioteca de exercícios:** 111 exercícios com músculo principal e secundários (mapa corporal), passos de execução e erros comuns. Podes criar os teus, editar, arquivar e juntar fotos/vídeos teus a cada exercício. Atalho para vídeos de demonstração no YouTube.
 - **Durante o treino:** ficha de técnica a um toque, calculadora de discos para barra, deteção de recordes (PR) e resumo no fim.
@@ -41,7 +43,7 @@ Stack: React + TypeScript + Vite, Dexie (IndexedDB), vite-plugin-pwa (service wo
 ```
 src/
   db/          tipos, base de dados (Dexie), ações, dados iniciais
-  domain/      lógica pura e testada: progressão, e1RM, estatísticas
+  domain/      lógica pura e testada: progressão, e1RM, estatísticas, gerador de planos (generator.ts), animações (motion.ts)
   components/  stepper, temporizador de descanso, gráfico, folhas modais
   screens/     Hoje, Treino, Plano, Exercícios, Evolução, Histórico, Definições
 e2e/           testes ponta-a-ponta (primeiro uso, plano, treino completo, scroll, backup)

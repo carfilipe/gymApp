@@ -7,7 +7,7 @@ test('primeira utilização: sem planos pré-criados, biblioteca grande', async 
   await open(page);
   await expect(page.getByText('Ainda não tens um plano')).toBeVisible();
   await tab(page, 'Plano').click();
-  await expect(page.getByRole('button', { name: 'Criar plano' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Gerar plano à medida' })).toBeVisible();
   await tab(page, 'Exercícios').click();
   await expect(page.getByText(/^Biblioteca · [1-9]\d{2,}$/)).toBeVisible();
   done();

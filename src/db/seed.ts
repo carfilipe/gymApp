@@ -64,3 +64,7 @@ export async function seedLibrary(d: ForjaDB = db): Promise<void> {
 }
 
 export const LIBRARY_IDS = EXERCISES.map(([id]) => id);
+
+/** Biblioteca base (id, nome, músculo, equipamento), para o gerador de planos e testes. */
+export const LIBRARY: Pick<Exercise, 'id' | 'name' | 'muscle' | 'equipment'>[] =
+  EXERCISES.map(([id, name, muscle, equipment]) => ({ id, name, muscle, equipment }));

@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ExerciseAnimation } from '../components/ExerciseAnimation';
 import { ExerciseEditor } from '../components/ExerciseEditor';
 import { filterExercises, MuscleFilter } from '../components/ExercisePicker';
 import { Icon } from '../components/Icon';
@@ -56,7 +57,7 @@ export function Exercises() {
           </div>
         </section>
       ))}
-      {groups.length === 0 && <div className="empty">Nenhum exercício encontrado.<button className="btn" onClick={() => setCreating(true)}>+ Criar “{q || 'novo exercício'}”</button></div>}
+      {all && groups.length === 0 && <div className="empty">Nenhum exercício encontrado.<button className="btn" onClick={() => setCreating(true)}>+ Criar “{q || 'novo exercício'}”</button></div>}
       <button className="btn link" onClick={() => setShowArchived(!showArchived)}>{showArchived ? 'Ver exercícios ativos' : 'Ver arquivados'}</button>
       <Sheet open={creating} onClose={() => setCreating(false)} title="Novo exercício">
         <ExerciseEditor initialName={q} onCancel={() => setCreating(false)} onSaved={e => { setCreating(false); toast('Exercício criado.'); go(`exercicios/${seg(e.id)}`); }} />
@@ -104,6 +105,10 @@ export function ExerciseDetail({ id }: { id: string }) {
       </div>
 
       <section className="card hero">
+        <ExerciseAnimation exercise={ex} secondary={secondary} />
+      </section>
+      <section className="card">
+        <span className="label">Músculos trabalhados</span>
         <MuscleMap primary={ex.muscle} secondary={secondary} />
         <div className="chips" style={{ justifyContent: 'center' }}>
           <span className="chip gold">{ex.muscle}</span>
