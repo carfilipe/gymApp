@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { createPlan, open, setStepper, tab, watchErrors } from './helpers';
+import { createPlan, expectScreenUsable, expectSheetUsable, open, setStepper, tab, watchErrors } from './helpers';
 
 test('primeira utilização: sem planos pré-criados, biblioteca grande', async ({ page }) => {
   const done = watchErrors(page);
@@ -180,6 +180,8 @@ test.describe('scroll', () => {
       return !hit || !b.contains(hit);
     }).map(b => b.textContent));
     expect(covered).toEqual([]);
+    // a barra de separadores esconde-se enquanto a folha está aberta
+    await expect(page.getByRole('navigation')).toBeHidden();
     // arrastar a pega para baixo fecha
     const head = await sheet.locator('.grabber').boundingBox();
     await page.mouse.move(head!.x + 20, head!.y + 2);
@@ -192,6 +194,43 @@ test.describe('scroll', () => {
     await expect(sheet).toBeVisible();
     await page.mouse.click(200, 250);
     await expect(sheet).toHaveCount(0);
+    await expect(page.getByRole('navigation')).toBeVisible();
+  });
+
+  test('todas as folhas: nenhum botão tapado pela barra e todos alcançáveis', async ({ page }) => {
+    const done = watchErrors(page);
+    await open(page);
+    await createPlan(page, ['Peck deck']);
+    const close = async () => { await page.getByRole('dialog').getByRole('button', { name: 'Fechar' }).first().click(); await expect(page.getByRole('dialog')).toHaveCount(0); };
+    // Plano: editar plano, lista de planos, dia, exercício do dia, escolher exercício, novo plano
+    await page.getByRole('button', { name: /^Teste/ }).click(); await expectSheetUsable(page); await close();
+    await page.getByRole('button', { name: /^Planos/ }).click(); await expectSheetUsable(page); await close();
+    await page.getByRole('button', { name: 'Opções do dia Push' }).click(); await expectSheetUsable(page); await close();
+    const push = page.getByRole('region', { name: 'Push' });
+    await push.getByRole('button', { name: /Peck deck/ }).click(); await expectSheetUsable(page); await close();
+    await push.getByRole('button', { name: 'Adicionar exercício' }).click(); await expectSheetUsable(page); await close();
+    await page.getByRole('button', { name: /^Planos/ }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Criar do zero' }).click(); await expectSheetUsable(page); await close();
+    // Exercícios: novo exercício
+    await tab(page, 'Exercícios').click();
+    await page.getByRole('button', { name: 'Novo', exact: true }).click(); await expectSheetUsable(page); await close();
+    // Hoje: escolher dia
+    await tab(page, 'Hoje').click();
+    await page.getByRole('button', { name: 'Outro dia' }).click(); await expectSheetUsable(page); await close();
+    // Treino: terminar
+    await page.getByRole('button', { name: /Começar Push/ }).click();
+    for (let i = 1; i <= 3; i++) await page.getByRole('button', { name: `Registar série ${i}` }).click();
+    await page.getByRole('button', { name: 'Terminar treino' }).click(); await expectSheetUsable(page); await close();
+    done();
+  });
+
+  test('todos os ecrãs: o último controlo é alcançável e não fica por baixo da barra', async ({ page }) => {
+    await open(page);
+    await createPlan(page, ['Supino plano com barra', 'Peck deck', 'Dips', 'Press militar com barra', 'Face pull', 'Skull crusher']);
+    for (const t of ['Hoje', 'Plano', 'Exercícios', 'Evolução', 'Histórico']) {
+      await tab(page, t).click();
+      await expectScreenUsable(page);
+    }
   });
 
   test('treino ativo: botão de registar sempre visível sem scroll', async ({ page }) => {
