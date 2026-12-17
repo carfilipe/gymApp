@@ -31,7 +31,8 @@ export function suggestNext(last: LoggedSet[], target: SlotTarget, increment: nu
   const completedAll = atTop.length >= target.sets && atTop.every(s => s.reps >= target.repMax);
 
   if (completedAll && increment > 0) {
-    const kg = round(top + increment, increment / 2 || 0.5);
+    const step = increment / 2 || 0.5;
+    const kg = Math.max(round(top + increment, step), Math.ceil((top + 1e-9) / step) * step);
     return { kg, reps: target.repMin, reason: 'subir-carga',
       text: `Topo da gama atingido em todas as séries — sobe para ${fmtKg(kg)}.` };
   }
@@ -53,3 +54,15 @@ export function e1rm(kg: number, reps: number, rir: number | null = 0): number {
   const r = reps + Math.max(0, rir ?? 0);
   return r === 1 ? kg : kg * (1 + r / 30);
 }
+
+/** Uma série é recorde se o e1RM supera o melhor anterior (com margem para ruído de arredondamento). */
+export function isRecord(set: LoggedSet, previousBestE1rm: number): boolean {
+  const v = e1rm(set.kg, set.reps, set.rir);
+  return v > 0 && v > previousBestE1rm + 0.05;
+}
+
+/** Semana de deload: a última do mesociclo (só se o mesociclo tiver mais de 2 semanas). */
+export const isDeloadWeek = (week: number, weeks: number) => weeks > 2 && week === weeks;
+
+/** Séries alvo ajustadas ao deload (metade, mínimo 1). */
+export const deloadSets = (sets: number) => Math.max(1, Math.ceil(sets / 2));

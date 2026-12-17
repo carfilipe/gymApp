@@ -1,9 +1,10 @@
-import { db, uid, type ForjaDB } from './db';
-import type { Equipment, Exercise, Muscle, PlanSlot } from './types';
+import { db, type ForjaDB } from './db';
+import type { Equipment, Exercise, Muscle } from './types';
+import { EXTRA } from '../domain/libraryExtra';
 
 type Row = [id: string, name: string, muscle: Muscle, equipment: Equipment, increment: number];
 
-const EXERCISES: Row[] = [
+const BASE: Row[] = [
   ['supino-barra', 'Supino plano com barra', 'Peito', 'Barra', 2.5],
   ['supino-inclinado-halteres', 'Supino inclinado com halteres', 'Peito', 'Halteres', 2],
   ['supino-inclinado-barra', 'Supino inclinado com barra', 'Peito', 'Barra', 2.5],
@@ -50,54 +51,16 @@ const EXERCISES: Row[] = [
   ['curl-pulso', 'Curl de pulso', 'Antebraço', 'Halteres', 1]
 ];
 
-type SlotSeed = [exerciseId: string, sets: number, repMin: number, repMax: number, rir: number, rest: number];
+const EXERCISES: Row[] = [...BASE, ...EXTRA.map(([id, name, muscle, equipment, increment]) => [id, name, muscle, equipment, increment] as Row)];
 
-const PLAN: { name: string; slots: SlotSeed[] }[] = [
-  { name: 'Push A', slots: [
-    ['supino-barra', 3, 5, 8, 2, 180],
-    ['supino-inclinado-halteres', 3, 8, 10, 1, 150],
-    ['press-ombros-halteres', 2, 8, 12, 1, 120],
-    ['peck-deck', 3, 12, 15, 1, 90],
-    ['elevacoes-laterais', 4, 12, 20, 0, 60],
-    ['triceps-corda', 3, 10, 15, 1, 75],
-    ['triceps-overhead', 2, 10, 15, 1, 75]
-  ] },
-  { name: 'Pull A', slots: [
-    ['elevacoes', 3, 6, 10, 2, 150],
-    ['remada-barra', 3, 6, 10, 2, 150],
-    ['remada-sentada', 3, 10, 12, 1, 120],
-    ['pullover-cabo', 2, 12, 15, 1, 90],
-    ['reverse-peck-deck', 3, 12, 20, 0, 60],
-    ['curl-inclinado', 3, 8, 12, 1, 75],
-    ['curl-martelo', 2, 10, 15, 1, 60]
-  ] },
-  { name: 'Legs A', slots: [
-    ['agachamento', 3, 5, 8, 2, 180],
-    ['rdl', 3, 6, 10, 2, 150],
-    ['leg-press', 3, 10, 15, 1, 120],
-    ['curl-femoral-sentado', 3, 10, 15, 1, 90],
-    ['extensao-pernas', 2, 12, 15, 0, 75],
-    ['gemeos-pe', 4, 8, 15, 1, 60],
-    ['crunch-cabo', 3, 10, 15, 1, 60]
-  ] }
-];
-
-export async function seedIfEmpty(d: ForjaDB = db): Promise<void> {
-  await d.transaction('rw', [d.exercises, d.plans, d.planDays, d.planSlots], async () => {
-    if ((await d.exercises.count()) > 0) return;
-    const ex: Exercise[] = EXERCISES.map(([id, name, muscle, equipment, increment]) =>
-      ({ id, name, muscle, equipment, increment, archived: 0 }));
-    await d.exercises.bulkAdd(ex);
-
-    const planId = uid();
-    await d.plans.add({ id: planId, name: 'PPL — exemplo (edita à vontade)', active: 1, weeks: 5, startedAt: Date.now() });
-    const slots: PlanSlot[] = [];
-    for (const [order, day] of PLAN.entries()) {
-      const dayId = uid();
-      await d.planDays.add({ id: dayId, planId, order, name: day.name });
-      day.slots.forEach(([exerciseId, sets, repMin, repMax, rirTarget, restSec], i) =>
-        slots.push({ id: uid(), dayId, exerciseId, order: i, sets, repMin, repMax, rirTarget, restSec }));
-    }
-    await d.planSlots.bulkAdd(slots);
+/** Acrescenta à biblioteca os exercícios base que faltem (não toca em planos nem em exercícios editados). */
+export async function seedLibrary(d: ForjaDB = db): Promise<void> {
+  await d.transaction('rw', d.exercises, async () => {
+    const have = new Set(await d.exercises.toCollection().primaryKeys());
+    const missing: Exercise[] = EXERCISES.filter(([id]) => !have.has(id))
+      .map(([id, name, muscle, equipment, increment]) => ({ id, name, muscle, equipment, increment, archived: 0, custom: 0 }));
+    if (missing.length) await d.exercises.bulkAdd(missing);
   });
 }
+
+export const LIBRARY_IDS = EXERCISES.map(([id]) => id);

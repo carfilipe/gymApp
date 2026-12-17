@@ -6,4 +6,7 @@ PWA pessoal de registo de treino para iPhone. Utilizador experiente no ginásio;
 - Lógica de domínio em `src/domain/` é pura e tem testes (`npm test`). Alterações a progressão/estatísticas → atualizar testes.
 - Esquema da BD em `src/db/db.ts`: para mudar, acrescentar `this.version(N+1)` com `upgrade()`; nunca editar versões anteriores. Atualizar `SCHEMA_VERSION`, backup/import e `validateBackup`.
 - UI em português de Portugal. Alvos de toque ≥ 44 px. Tema em variáveis CSS (`src/styles/theme.css`).
-- Antes de commit: `npm test && npm run build`.
+- Scroll: só `.screen` e `.sheet` fazem scroll (`#root` é fixo). Filhos diretos têm `flex-shrink: 0` — não remover, senão as listas encolhem e cortam conteúdo.
+- Biblioteca: `src/db/seed.ts` + `src/domain/libraryExtra.ts` + `exerciseInfo.ts`. `seedLibrary` só acrescenta ids em falta; nunca sobrescreve exercícios editados. Ids são estáveis (referenciados pelo histórico).
+- Não criar planos de exemplo: o utilizador cria os seus.
+- Antes de commit: `npm test && npm run build && npm run e2e`.

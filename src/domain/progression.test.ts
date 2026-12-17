@@ -38,3 +38,31 @@ describe('e1rm', () => {
   it('Epley com RIR', () => expect(e1rm(100, 8, 2)).toBeCloseTo(133.33, 1));
   it('valores inválidos dão 0', () => expect(e1rm(0, 5)).toBe(0));
 });
+
+import { deloadSets, isDeloadWeek, isRecord } from './progression';
+
+describe('recordes e deload', () => {
+  it('recorde só acima do melhor anterior', () => {
+    expect(isRecord({ kg: 100, reps: 6, rir: 1 }, 120)).toBe(true);
+    expect(isRecord({ kg: 100, reps: 5, rir: 0 }, 116.7)).toBe(false);
+    expect(isRecord({ kg: 0, reps: 10, rir: 0 }, 0)).toBe(false);
+  });
+  it('deload é a última semana de um mesociclo > 2 semanas', () => {
+    expect(isDeloadWeek(5, 5)).toBe(true);
+    expect(isDeloadWeek(4, 5)).toBe(false);
+    expect(isDeloadWeek(2, 2)).toBe(false);
+  });
+  it('deload corta séries para metade (mín. 1)', () => {
+    expect(deloadSets(4)).toBe(2);
+    expect(deloadSets(3)).toBe(2);
+    expect(deloadSets(1)).toBe(1);
+  });
+  it('ao subir, a carga sobe sempre e fica num múltiplo de meio incremento', () => {
+    for (const top of [33.3, 40, 41.25, 99.9]) {
+      const sets = [1, 2, 3].map(() => ({ kg: top, reps: 12, rir: 1 }));
+      const s = suggestNext(sets, { sets: 3, repMin: 8, repMax: 12, rirTarget: 1 }, 2.5);
+      expect(s.kg!).toBeGreaterThan(top);
+      expect((s.kg! / 1.25) % 1).toBeCloseTo(0, 6);
+    }
+  });
+});

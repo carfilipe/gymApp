@@ -20,7 +20,20 @@ export interface Exercise {
   /** Incremento de carga usado na progressão (kg). */
   increment: number;
   notes?: string;
+  /** Músculos secundários (só para exercícios criados pelo utilizador; os da biblioteca vêm de exerciseInfo). */
+  secondary?: Muscle[];
+  /** 1 = criado pelo utilizador. */
+  custom?: 0 | 1;
   archived?: 0 | 1;
+}
+
+/** Foto ou vídeo do próprio utilizador a demonstrar a execução. */
+export interface Media {
+  id: Id;
+  exerciseId: Id;
+  blob: Blob;
+  type: string;
+  createdAt: number;
 }
 
 export interface Plan {
