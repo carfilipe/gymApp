@@ -91,6 +91,18 @@ const STRESS: Record<Limitation, string[]> = {
   punho: ['curl-barra', 'supino-pega-fechada', 'flexoes', 'curl-pulso', 'curl-pulso-invertido', 'agachamento-frontal', 'skullcrusher']
 };
 
+/** Em força, o primeiro composto do dia é o levantamento com barra (especificidade), se o equipamento e as limitações o permitirem. */
+const STRENGTH_FIRST: Partial<Record<SlotType, string[]>> = {
+  quad_compound: ['agachamento', 'agachamento-frontal'],
+  chest_flat: ['supino-barra'],
+  chest_incline: ['supino-inclinado-barra'],
+  hinge: ['peso-morto', 'rdl'],
+  back_horizontal: ['remada-barra', 'remada-pendlay'],
+  back_vertical: ['elevacoes'],
+  shoulder_press: ['press-militar'],
+  single_leg: ['agachamento']
+};
+
 // ------------------------------------------------------------------ divisões
 
 type DayTpl = { name: string; slots: SlotType[] };
@@ -156,12 +168,24 @@ function weeklyTarget(m: Muscle, a: Answers, prio: Set<Muscle>): number {
   return base * goal * exp * (prio.has(m) ? 1.3 : 1);
 }
 
+/** Músculos pequenos/de apoio: menos séries por sessão e descanso mais curto (recuperam depressa e fadigam pouco o resto). */
+const SMALL: Muscle[] = ['Abdominais', 'Gémeos', 'Trapézio', 'Antebraço'];
+
+/**
+ * Esquema de reps/RIR/descanso. Descanso: 150 s no primeiro composto (210 s em força), 120 s nos
+ * outros compostos, 90 s nos isolamentos e 60 s nos músculos pequenos. Acima de ~90–120 s a diferença
+ * na hipertrofia é pequena; o tempo poupado vai para séries nos grandes grupos.
+ */
 function scheme(a: Answers, def: SlotDef, firstCompound: boolean): Omit<GenSlot, 'exerciseId' | 'sets'> {
   const rirC = a.experience === 'intermedio' ? 3 : 2;
-  if (!def.compound) return { repMin: 10, repMax: 15, rirTarget: a.goal === 'manutencao' ? 2 : 1, restSec: a.goal === 'manutencao' ? 75 : 90 };
+  if (!def.compound) {
+    const small = SMALL.includes(def.muscle);
+    return { repMin: 10, repMax: 15, rirTarget: a.goal === 'manutencao' ? 2 : 1, restSec: small ? 60 : a.goal === 'manutencao' ? 75 : 90 };
+  }
   if (a.goal === 'forca' && firstCompound) return { repMin: 4, repMax: 6, rirTarget: 2, restSec: 210 };
+  const rest = firstCompound ? 150 : 120;
   if (a.goal === 'manutencao') return { repMin: 6, repMax: 10, rirTarget: rirC, restSec: 120 };
-  return { repMin: 6, repMax: 10, rirTarget: rirC, restSec: 150 };
+  return { repMin: 6, repMax: 10, rirTarget: rirC, restSec: rest };
 }
 
 /** Minutos estimados para uma série: execução (~45 s compostos, ~35 s isolamento) + descanso. */
@@ -202,13 +226,17 @@ export function generatePlan(a: Answers, library: LibEx[], seed = 0): GeneratedP
   const chosen = days.map(d => {
     const used = new Set<string>();
     const out: { type: SlotType; id: string }[] = [];
+    let firstCompound = true;
     for (const type of d.slots) {
+      const heavy = a.goal === 'forca' && SLOTS[type].compound && firstCompound;
+      if (SLOTS[type].compound) firstCompound = false;
+      const strong = heavy ? (STRENGTH_FIRST[type] ?? []).filter(id => usable(id) && !used.has(id)) : [];
       const pool = SLOTS[type].candidates.filter(id => usable(id) && !used.has(id));
-      if (!pool.length) { warnings.push(`Sem exercício disponível para ${label(type)} em ${d.name} (equipamento ou limitações).`); continue; }
+      if (!pool.length && !strong.length) { warnings.push(`Sem exercício disponível para ${label(type)} em ${d.name} (equipamento ou limitações).`); continue; }
       const occ = occurrences.get(type) ?? 0;
       occurrences.set(type, occ + 1);
       const top = Math.min(3, pool.length);
-      const id = pool[(occ + seed) % top];
+      const id = strong.length ? strong[0] : pool[(occ + seed) % top];
       used.add(id);
       out.push({ type, id });
     }
@@ -229,8 +257,14 @@ export function generatePlan(a: Answers, library: LibEx[], seed = 0): GeneratedP
       const score = (it: { type: SlotType }, i: number) => {
         const def = SLOTS[it.type];
         // redundante = mesmo músculo e mesmo papel no dia (2 compostos de costas; laterais + posteriores)
-        const dup = d.items.filter(x => SLOTS[x.type].muscle === def.muscle && SLOTS[x.type].compound === def.compound).length > 1;
-        return (def.compound ? 0 : 1) + (dup ? 2.5 : 0) + ((wc.get(def.muscle) ?? 0) <= 1 ? -6 : 0)
+        // (deltoide lateral e posterior são papéis diferentes: não contam como repetidos)
+        const role = (t: SlotType) => (t === 'side_delt' || t === 'rear_delt' ? t : `${SLOTS[t].muscle}|${SLOTS[t].compound}`);
+        const dup = d.items.filter(x => role(x.type) === role(it.type)).length > 1;
+        // isolamento de um músculo que já tem composto nesse dia (ex.: cruzamento depois de supino) é o
+        // primeiro a sair; exceto deltoides, que os presses não substituem.
+        const covered = !def.compound && it.type !== 'side_delt' && it.type !== 'rear_delt'
+          && d.items.some(x => SLOTS[x.type].compound && SLOTS[x.type].muscle === def.muscle);
+        return (def.compound ? 0 : 1) + (dup ? 2.5 : 0) + (covered ? 1.5 : 0) + ((wc.get(def.muscle) ?? 0) <= 1 ? -6 : 0)
           + (prio.has(def.muscle) ? -10 : 0) + (i === 0 ? -20 : 0) + i * 0.1;
       };
       let worst = 0;
@@ -249,7 +283,9 @@ export function generatePlan(a: Answers, library: LibEx[], seed = 0): GeneratedP
       slots: d.items.map(it => {
         const def = SLOTS[it.type];
         const n = count.get(def.muscle) ?? 1;
-        const sets = Math.max(2, Math.min(maxSets, Math.round(weeklyTarget(def.muscle, a, prio) / n)));
+        // Teto por exercício: 5 nos compostos, 4 nos isolamentos, 3 nos músculos pequenos (salvo prioridade).
+        const cap = Math.min(maxSets, def.compound ? 5 : SMALL.includes(def.muscle) && !prio.has(def.muscle) ? 3 : 4);
+        const sets = Math.max(2, Math.min(cap, Math.round(weeklyTarget(def.muscle, a, prio) / n)));
         const sc = scheme(a, def, def.compound && firstCompound);
         if (def.compound) firstCompound = false;
         return { exerciseId: it.id, sets, ...sc, compound: def.compound, muscle: def.muscle };
@@ -264,7 +300,10 @@ export function generatePlan(a: Answers, library: LibEx[], seed = 0): GeneratedP
   const minutesOf = (ss: BuiltSlot[]) => WARMUP_MIN + ss.reduce((t, s) => t + s.sets * setMinutes(s, s.compound), 0);
   const weekVol = new Map<Muscle, number>();
   for (const d of built) for (const s of d.slots) weekVol.set(s.muscle, (weekVol.get(s.muscle) ?? 0) + s.sets);
-  const ratio = (m: Muscle) => (weekVol.get(m) ?? 0) / weeklyTarget(m, a, prio);
+  // Prioridades e grandes grupos pesam mais: com pouco tempo, perdem séries depois dos braços e dos
+  // músculos pequenos (que também recebem trabalho indireto dos compostos).
+  const MAJOR = new Set<Muscle>(['Peito', 'Costas', 'Quadríceps', 'Isquiotibiais']);
+  const ratio = (m: Muscle) => ((weekVol.get(m) ?? 0) / weeklyTarget(m, a, prio)) * (prio.has(m) ? 0.7 : MAJOR.has(m) ? 0.8 : 1);
   const floors: ((s: BuiltSlot) => number)[] = [s => (s.compound ? 3 : 2), () => 2];
   for (const d of built) {
     let guard = 300;
@@ -285,6 +324,15 @@ export function generatePlan(a: Answers, library: LibEx[], seed = 0): GeneratedP
 
   const volume: Partial<Record<Muscle, number>> = {};
   for (const d of built) for (const s of d.slots) volume[s.muscle] = (volume[s.muscle] ?? 0) + s.sets;
+
+  // Aviso honesto quando o tempo/dias não chegam para o volume mínimo nos grandes grupos.
+  const minVol = a.goal === 'manutencao' ? 4 : a.goal === 'forca' ? 8 : 10;
+  const low = (['Peito', 'Costas', 'Quadríceps', 'Isquiotibiais'] as Muscle[])
+    .filter(m => (volume[m] ?? 0) < minVol);
+  if (low.length) {
+    warnings.push(`Volume baixo para ${a.goal === 'manutencao' ? 'manter' : 'progredir'}: ${low.map(m => `${m.toLowerCase()} ${volume[m] ?? 0}`).join(', ')} séries/semana `
+      + `(referência: ${minVol} ou mais). Mais tempo por treino ou mais um dia resolve.`);
+  }
 
   const goalName = a.goal === 'forca' ? 'Força' : a.goal === 'manutencao' ? 'Manutenção' : 'Hipertrofia';
   const weeks = Math.min(8, Math.max(3, Math.round(a.weeks)));

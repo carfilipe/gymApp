@@ -23,7 +23,7 @@ const load = (): Answers => {
 type Opt<T> = { v: T; t: string; d?: string };
 const GOALS: Opt<Goal>[] = [
   { v: 'hipertrofia', t: 'Hipertrofia', d: 'Ganhar músculo. 6–10 reps nos compostos, 10–15 nos isolamentos.' },
-  { v: 'forca', t: 'Força + hipertrofia', d: 'Primeiro composto do dia pesado (4–6 reps), resto em hipertrofia.' },
+  { v: 'forca', t: 'Força + hipertrofia', d: 'Primeiro composto do dia com barra e pesado (agachamento, supino, peso morto: 4–6 reps), resto em hipertrofia.' },
   { v: 'manutencao', t: 'Manutenção', d: 'Manter com menos volume: fases com pouco tempo, viagens, cut agressivo.' }
 ];
 const EXPERIENCE: Opt<Experience>[] = [

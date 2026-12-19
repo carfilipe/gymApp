@@ -131,4 +131,43 @@ describe('gerador de planos', () => {
     const p = generatePlan({ ...DEFAULT_ANSWERS }, archived, 0);
     expect(p.days.flatMap(d => d.slots.map(s => s.exerciseId))).not.toContain('supino-barra');
   });
+
+  it('4 dias × 60 min (avançado): peito e costas ≥ 10 séries/semana, sem aviso de volume', () => {
+    const p = gen({ days: 4, minutes: 60 });
+    for (const m of ['Peito', 'Costas', 'Quadríceps', 'Isquiotibiais'] as Muscle[]) expect(p.volume[m] ?? 0, m).toBeGreaterThanOrEqual(10);
+    expect(p.warnings.join()).not.toMatch(/Volume baixo/);
+  });
+
+  it('isolamentos com teto: ≤ 4 séries, ≤ 3 nos músculos pequenos sem prioridade', () => {
+    const small: Muscle[] = ['Abdominais', 'Gémeos', 'Trapézio', 'Antebraço'];
+    for (const days of [2, 3, 4, 5, 6]) for (const minutes of [45, 60, 75, 90]) {
+      for (const d of gen({ days, minutes }).days) for (const s of d.slots) {
+        const m = byId.get(s.exerciseId)!.muscle;
+        if (s.repMin >= 10) expect(s.sets, `${days}d ${minutes}min ${s.exerciseId}`).toBeLessThanOrEqual(small.includes(m) ? 3 : 4);
+      }
+    }
+  });
+
+  it('deltoide lateral em pelo menos 2 dias com 4+ dias', () => {
+    const lateral = new Set(['elevacoes-laterais-cabo', 'elevacoes-laterais', 'elevacoes-laterais-maquina', 'y-raise']);
+    for (const days of [4, 5, 6]) {
+      const n = gen({ days }).days.filter(d => d.slots.some(s => lateral.has(s.exerciseId))).length;
+      expect(n, `${days} dias`).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  it('avisa quando o volume fica abaixo do mínimo nos grandes grupos', () => {
+    expect(gen({ days: 2, minutes: 45 }).warnings.join()).toMatch(/Volume baixo.*quadríceps/);
+    expect(gen({ days: 2, minutes: 45, goal: 'manutencao' }).warnings.join()).not.toMatch(/Volume baixo.*peito/);
+  });
+
+  it('força: o primeiro composto é o levantamento com barra, salvo limitação', () => {
+    const firsts = gen({ goal: 'forca' }).days.map(d => d.slots[0].exerciseId);
+    expect(firsts).toEqual(expect.arrayContaining(['supino-barra', 'agachamento', 'peso-morto']));
+    const safe = gen({ goal: 'forca', limitations: ['lombar'] }).days.map(d => d.slots[0].exerciseId);
+    expect(safe).not.toContain('peso-morto');
+    expect(safe).not.toContain('agachamento');
+    // a semente não troca o levantamento principal
+    expect(gen({ goal: 'forca' }, 1).days.map(d => d.slots[0].exerciseId)).toEqual(firsts);
+  });
 });
