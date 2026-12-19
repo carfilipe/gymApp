@@ -2,6 +2,16 @@
 
 Formato: versão · data · o que muda para quem usa a app. Versões seguem `package.json` (visível em Definições).
 
+## 0.4.0 · 2026-12-19 — Gerador com volume equilibrado
+
+- **Mais volume onde importa.** No plano por defeito (avançado, 4 dias × 60 min), peito passa de 8 para 10 séries/semana, costas mantém 10, quadríceps 14 e isquiotibiais 12; o deltoide lateral passa a ter 2 dias por semana (antes 1, com 2 séries).
+- **Teto por exercício:** isolamentos até 4 séries, músculos pequenos (abdominais, gémeos, trapézio) até 3 numa sessão, salvo se forem prioridade. Antes podiam levar 5 séries de uma vez à custa dos grandes grupos.
+- **Descansos por papel:** 150 s no primeiro composto (210 s em força), 120 s nos outros compostos, 90 s nos isolamentos, 60 s em abdominais/gémeos/trapézio. O tempo poupado vai para séries.
+- **Quando falta tempo**, o gerador corta primeiro isolamentos de músculos que já têm composto nesse dia, e protege as prioridades e os grandes grupos.
+- **Aviso de volume baixo** na pré-visualização quando peito, costas, quadríceps ou isquiotibiais ficam abaixo de 10 séries/semana (8 em força, 4 em manutenção).
+- **Força:** o primeiro composto do dia é o levantamento com barra (agachamento, supino, peso morto, remada), exceto com limitações; a "outra variação" não o troca.
+- Planos já criados não mudam: só os novos planos gerados usam estas regras.
+
 ## 0.3.2 · 2026-12-19 — Proteção de dados e robustez
 
 - **Cópia automática antes de restaurar um backup.** Restaurar já não apaga os dados sem volta: o estado anterior fica guardado (as 3 últimas cópias, só no iPhone) e pode ser reposto em Definições → Cópias automáticas.
