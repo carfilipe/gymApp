@@ -1,6 +1,8 @@
 import Dexie, { type Table } from 'dexie';
 import type { Backup, Exercise, Media, Plan, PlanDay, PlanSlot, Session, SetEntry } from './types';
+import { saveSnapshot, snapshotDb, type SnapshotDB } from './snapshots';
 
+/** Versão atual do esquema (= a última `this.version(N)` declarada abaixo). Vai nos backups. */
 export const SCHEMA_VERSION = 2;
 export const EXAMPLE_PLAN_NAME = 'PPL — exemplo (edita à vontade)';
 
@@ -15,7 +17,9 @@ export class ForjaDB extends Dexie {
 
   constructor(name = 'forja') {
     super(name);
-    this.version(SCHEMA_VERSION).stores({
+    // Cada versão é declarada com o seu número fixo. Nunca editar uma versão existente:
+    // para mudar o esquema, acrescentar this.version(N+1) com upgrade() e atualizar SCHEMA_VERSION.
+    this.version(1).stores({
       exercises: 'id, name, muscle, archived',
       plans: 'id, active',
       planDays: 'id, planId, [planId+order]',
@@ -77,10 +81,15 @@ export function validateBackup(x: unknown): asserts x is Backup {
   }
 }
 
-/** Substitui todos os dados numa única transação (tudo ou nada). Fotos/vídeos não fazem parte do backup e são mantidos. */
-export async function importBackup(raw: unknown, d: ForjaDB = db): Promise<void> {
+/**
+ * Substitui todos os dados numa única transação (tudo ou nada). Fotos/vídeos não fazem parte do backup e são mantidos.
+ * Antes de apagar, guarda uma cópia automática do estado atual (se houver dados), para se poder repor.
+ */
+export async function importBackup(raw: unknown, d: ForjaDB = db, snaps: SnapshotDB = snapshotDb, reason = 'Antes de restaurar um backup'): Promise<void> {
   validateBackup(raw);
   const b = raw;
+  const current = await exportBackup(d);
+  if (current.sessions.length || current.plans.length || current.sets.length) await saveSnapshot(current, reason, snaps);
   await d.transaction('rw', [d.exercises, d.plans, d.planDays, d.planSlots, d.sessions, d.sets], async () => {
     await Promise.all([d.exercises.clear(), d.plans.clear(), d.planDays.clear(),
       d.planSlots.clear(), d.sessions.clear(), d.sets.clear()]);

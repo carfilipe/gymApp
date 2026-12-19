@@ -9,7 +9,7 @@ import { Sheet } from '../components/Sheet';
 import { Stepper } from '../components/Stepper';
 import { toast } from '../components/Toast';
 import { db } from '../db/db';
-import { daySlots, deleteSet, finishSession, lastSetsFor, logSet, updateSet } from '../db/actions';
+import { daySlots, deleteSet, finishSession, lastSetsFor, logSet, restoreSet, updateSet } from '../db/actions';
 import type { PlanSlot, SetEntry, SetKind } from '../db/types';
 import { infoFor } from '../domain/exerciseInfo';
 import { fmtClock, fmtDate, fmtNum } from '../domain/format';
@@ -267,7 +267,10 @@ export function Workout({ sessionId }: { sessionId: string }) {
             {editing ? (
               <div className="grid3" style={{ gridTemplateColumns: '1fr 1fr 1.4fr' }}>
                 <button className="btn" style={{ minHeight: 56 }} onClick={cancelEdit}>Cancelar</button>
-                <button className="btn danger" style={{ minHeight: 56 }} onClick={async () => { await deleteSet(editing.id); cancelEdit(); }} aria-label="Apagar série"><Icon name="trash" size={18} />Apagar</button>
+                <button className="btn danger" style={{ minHeight: 56 }} onClick={async () => {
+                  const gone = editing; await deleteSet(gone.id); cancelEdit();
+                  toast('Série apagada.', { label: 'Desfazer', run: () => restoreSet(gone) });
+                }} aria-label="Apagar série"><Icon name="trash" size={18} />Apagar</button>
                 <button className="btn primary" onClick={submit}>Guardar</button>
               </div>
             ) : exerciseDone && kind === 'work' ? (

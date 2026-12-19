@@ -173,7 +173,8 @@ export function Generator() {
         <div className="progress" aria-hidden="true">{STEPS.map((_, i) => <span key={i} className={i < step ? 'done' : i === step ? 'cur' : ''} />)}</div>
       </div>
 
-      {step === 0 && <><h1 className="title q">Qual é o objetivo deste bloco?</h1>{choice(GOALS, a.goal, v => set('goal', v))}</>}
+      {step === 0 && <><h1 className="title q">Qual é o objetivo deste bloco?</h1>{choice(GOALS, a.goal, v => set('goal', v))}
+        <span className="muted small">Orientações gerais de treino, não aconselhamento médico. Com lesão ou doença, fala primeiro com um profissional de saúde.</span></>}
       {step === 1 && <><h1 className="title q">Quantos dias por semana vais treinar?</h1>{pills([2, 3, 4, 5, 6], a.days, v => set('days', v))}
         <span className="text-2 small">Sê realista: um plano de 4 dias cumprido rende mais do que um de 6 a meio gás.</span></>}
       {step === 2 && <><h1 className="title q">Quanto tempo tens por treino?</h1>{pills([45, 60, 75, 90], a.minutes, v => set('minutes', v), v => `${v} min`)}
