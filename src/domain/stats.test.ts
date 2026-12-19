@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SetEntry } from '../db/types';
-import { e1rmSeries, mesoWeek, records, volume, weekStart, DAY } from './stats';
+import { e1rmSeries, mesoWeek, records, setsPerMuscle, volume, weekStart, DAY } from './stats';
 
 const set = (p: Partial<SetEntry>): SetEntry => ({ id: Math.random().toString(), sessionId: 's1', exerciseId: 'e', setIndex: 0,
   kind: 'work', kg: 100, reps: 5, rir: 0, doneAt: 1, ...p });
@@ -25,5 +25,10 @@ describe('stats', () => {
     const start = weekStart(new Date(2026, 0, 5).getTime());
     expect(mesoWeek(start, 5, start + 2 * 7 * DAY)).toBe(3);
     expect(mesoWeek(start, 5, start + 5 * 7 * DAY)).toBe(1);
+  });
+  it('séries por músculo contam RIR 4 ("4+") e ignoram aquecimentos', () => {
+    const ex = [{ id: 'e', name: 'E', muscle: 'Peito' as const, equipment: 'Barra' as const, increment: 2.5 }];
+    const m = setsPerMuscle([set({ rir: 4 }), set({ rir: null }), set({ kind: 'warmup' })], ex, 0, 10);
+    expect(m.get('Peito')).toBe(2);
   });
 });

@@ -9,7 +9,7 @@ import { Sheet } from '../components/Sheet';
 import { Stepper } from '../components/Stepper';
 import { toast } from '../components/Toast';
 import { db } from '../db/db';
-import { daySlots, deleteSet, finishSession, lastSetsFor, logSet, restoreSet, updateSet } from '../db/actions';
+import { daySlots, deleteSet, finishSession, logSet, recentSessionSets, restoreSet, updateSet } from '../db/actions';
 import type { PlanSlot, SetEntry, SetKind } from '../db/types';
 import { infoFor } from '../domain/exerciseInfo';
 import { fmtClock, fmtDate, fmtNum } from '../domain/format';
@@ -35,7 +35,8 @@ export function Workout({ sessionId }: { sessionId: string }) {
   const exercises = useLiveQuery(async () => new Map((await db.exercises.toArray()).map(e => [e.id, e])), []);
 
   const week = ctx?.plan ? mesoWeek(ctx.plan.startedAt, ctx.plan.weeks, Date.now()) : 0;
-  const deload = ctx?.plan ? isDeloadWeek(week, ctx.plan.weeks) : false;
+  // O deload fica fixado na sessão ao iniciar; sessões antigas (sem o campo) usam a semana atual.
+  const deload = session?.deload != null ? session.deload === 1 : ctx?.plan ? isDeloadWeek(week, ctx.plan.weeks) : false;
 
   const [idx, setIdx] = useState(0);
   const order = session?.exerciseOrder ?? [];
@@ -45,21 +46,22 @@ export function Workout({ sessionId }: { sessionId: string }) {
   const slot = deload ? { ...baseSlot, sets: deloadSets(baseSlot.sets), rirTarget: Math.max(baseSlot.rirTarget, 3) } : baseSlot;
 
   const hist = useLiveQuery(async () => {
-    if (!exId) return { exId, last: [] as SetEntry[], prevBest: 0 };
-    const [last, all] = await Promise.all([lastSetsFor(exId, sessionId), db.sets.where('exerciseId').equals(exId).toArray()]);
+    if (!exId) return { exId, last: [] as SetEntry[], previous: [] as SetEntry[], prevBest: 0 };
+    const [recent, all] = await Promise.all([recentSessionSets(exId, sessionId, 2), db.sets.where('exerciseId').equals(exId).toArray()]);
     const prevBest = Math.max(0, ...workSets(all.filter(s => s.sessionId !== sessionId)).map(s => e1rm(s.kg, s.reps, s.rir)));
-    return { exId, last, prevBest };
+    return { exId, last: recent[0] ?? [], previous: recent[1] ?? [], prevBest };
   }, [exId, sessionId]);
   const histReady = hist !== undefined && hist.exId === exId;
   const last = histReady ? hist.last : [];
+  const prevWork = histReady ? hist.previous.filter(s => s.kind === 'work') : [];
   const prevBest = histReady ? hist.prevBest : 0;
 
   const mine = useMemo(() => sets.filter(s => s.exerciseId === exId), [sets, exId]);
   const work = mine.filter(s => s.kind === 'work');
   const lastWork = last.filter(s => s.kind === 'work');
-  const suggestion = useMemo(() => (ex && histReady ? suggestNext(lastWork, baseSlot, ex.increment) : null),
+  const suggestion = useMemo(() => (ex && histReady ? suggestNext(lastWork, baseSlot, ex.increment, prevWork) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [ex?.id, ex?.increment, histReady, lastWork.map(s => `${s.kg}x${s.reps}`).join(), baseSlot.sets, baseSlot.repMin, baseSlot.repMax]);
+    [ex?.id, ex?.increment, histReady, lastWork.map(s => `${s.kg}x${s.reps}@${s.rir}`).join(), prevWork.map(s => `${s.kg}x${s.reps}`).join(), baseSlot.sets, baseSlot.rirTarget, baseSlot.repMin, baseSlot.repMax]);
 
   // Editor da próxima série
   const [kg, setKg] = useState(0);
@@ -78,7 +80,8 @@ export function Workout({ sessionId }: { sessionId: string }) {
     const prev = work[work.length - 1];
     if (prev) { setKg(prev.kg); setReps(prev.reps); }
     else { setKg(suggestion?.kg ?? lastWork[0]?.kg ?? 0); setReps(suggestion?.reps ?? slot.repMin); }
-    setRir(slot.rirTarget); setKind('work');
+    // RIR começa vazio: só fica registado se for tocado (antes ficava sempre o alvo, mesmo sem ser verdade).
+    setRir(null); setKind('work');
   }, [ex, suggestion, editing, work, lastWork, slot.repMin, slot.rirTarget, histReady]);
 
   // Treino terminado noutro sítio → ir para o detalhe (efeito, nunca durante o render).
@@ -130,6 +133,7 @@ export function Workout({ sessionId }: { sessionId: string }) {
       navigator.vibrate?.(60);
     }
     rest.start(kind === 'warmup' ? 60 : slot.restSec);
+    setRir(null);
     // Volta sempre ao modo de trabalho: evita gravar séries de trabalho como aquecimento por esquecimento.
     if (kind === 'warmup') setKind('work');
   };
@@ -213,6 +217,9 @@ export function Workout({ sessionId }: { sessionId: string }) {
                 <span className="text-2 small">Última vez ({fmtDate(lastWork[0].doneAt)}): {lastWork.map(s => `${kgTxt(s.kg)}×${s.reps}`).join(' · ')}</span>
               )}
               {suggestion && !deload && <span className="accent small">{suggestion.text}</span>}
+              {suggestion?.lighterKg != null && !deload && kg !== suggestion.lighterKg && (
+                <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => setKg(suggestion.lighterKg!)}>Usar {kgTxt(suggestion.lighterKg)} kg</button>
+              )}
               {deload && <span className="small" style={{ color: 'var(--warn)' }}>Deload: mantém a carga, faz {slot.sets} {slot.sets === 1 ? 'série' : 'séries'} longe da falha.</span>}
             </section>
 
