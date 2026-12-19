@@ -170,6 +170,9 @@ select.input { appearance: none; -webkit-appearance: none; }
 }
 /* Pega + título: zona de arrastar para baixo para fechar (maior que a pega, para ser fácil de apanhar). */
 .sheet-head { display: flex; flex-direction: column; gap: 14px; margin: -10px -20px 0; padding: 10px 20px 0; touch-action: none; }
+/* Com uma folha aberta, a barra de separadores esconde-se (como nas folhas nativas do iOS).
+   Garante que nunca tapa a folha, mesmo com os bugs de composição do Safari com backdrop-filter. */
+body:has(.sheet-backdrop) .tabs { visibility: hidden; pointer-events: none; }
 .sheet .grabber { width: 40px; height: 5px; border-radius: 3px; background: var(--line); align-self: center; }
 @keyframes fade { from { opacity: 0; } }
 @keyframes rise { from { transform: translateY(40px); opacity: 0.6; } }

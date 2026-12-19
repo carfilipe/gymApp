@@ -38,3 +38,42 @@ export async function setStepper(page: Page, label: string, v: string) {
   await i.fill(v);
   await i.blur();
 }
+
+/**
+ * Verifica que todos os botões e campos de uma folha aberta são alcançáveis e tocáveis:
+ * desloca cada um até ficar visível e confirma que o elemento no seu centro é ele próprio
+ * (nada por cima, p.ex. a barra de separadores).
+ */
+export async function expectSheetUsable(page: Page) {
+  const dlg = page.getByRole('dialog');
+  await expect(dlg).toBeVisible();
+  await expect(page.getByRole('navigation')).toBeHidden();
+  const blocked = await dlg.evaluate(async sheet => {
+    const out: string[] = [];
+    for (const el of Array.from(sheet.querySelectorAll<HTMLElement>('button, input, select, textarea'))) {
+      el.scrollIntoView({ block: 'center' });
+      await new Promise(r => requestAnimationFrame(r));
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) continue;
+      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      if (!hit || !el.contains(hit)) out.push((el.getAttribute('aria-label') || el.textContent || el.tagName).trim().slice(0, 40));
+    }
+    return out;
+  });
+  expect(blocked, `tapados: ${blocked.join(', ')}`).toEqual([]);
+}
+
+/** Verifica que o último controlo do ecrã atual pode ser deslocado até ficar visível e tocável. */
+export async function expectScreenUsable(page: Page) {
+  const blocked = await page.locator('main.screen').evaluate(async screen => {
+    const els = Array.from(screen.querySelectorAll<HTMLElement>('button, input, select, a'));
+    const last = els[els.length - 1];
+    if (!last) return [];
+    last.scrollIntoView({ block: 'end' });
+    await new Promise(r => requestAnimationFrame(r));
+    const r = last.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    return hit && last.contains(hit) ? [] : [(last.textContent || last.tagName).trim().slice(0, 40)];
+  });
+  expect(blocked, `tapado: ${blocked.join(', ')}`).toEqual([]);
+}
