@@ -4,6 +4,9 @@ PWA pessoal de registo de treino para iPhone. Utilizador experiente no ginásio;
 
 - Stack: React 19 + TS + Vite, Dexie (IndexedDB), vite-plugin-pwa. Sem backend; dados só no dispositivo.
 - Lógica de domínio em `src/domain/` é pura e tem testes (`npm test`). Alterações a progressão/estatísticas → atualizar testes.
+- Restaurar dados (`importBackup`) guarda antes uma cópia automática em `src/db/snapshots.ts` (BD à parte `forja-snapshots`). Qualquer operação nova que substitua dados deve fazer o mesmo.
+- Atualização do PWA é `registerType: 'prompt'` gerida em `src/pwaUpdate.ts`: nunca recarregar no ecrã de treino.
+- Cada versão: bump em `package.json` + entrada em `CHANGELOG.md`.
 - Esquema da BD em `src/db/db.ts`: para mudar, acrescentar `this.version(N+1)` com `upgrade()`; nunca editar versões anteriores. Atualizar `SCHEMA_VERSION`, backup/import e `validateBackup`.
 - UI em português de Portugal. Alvos de toque ≥ 44 px. Tema em variáveis CSS (`src/styles/theme.css`).
 - Scroll: só `.screen` e `.sheet` fazem scroll (`#root` é fixo). Filhos diretos têm `flex-shrink: 0` — não remover, senão as listas encolhem e cortam conteúdo.

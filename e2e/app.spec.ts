@@ -64,6 +64,12 @@ test('treino completo: registar, editar, apagar, terminar e sugestão seguinte',
   await page.getByRole('button', { name: 'Editar série 4' }).click();
   await page.getByRole('button', { name: 'Apagar série' }).click();
   await expect(page.getByRole('button', { name: 'Editar série 4' })).toHaveCount(0);
+  // desfazer repõe a série; apagar de novo
+  await page.getByRole('status').getByRole('button', { name: 'Desfazer' }).click();
+  await expect(page.getByRole('button', { name: 'Editar série 4' })).toBeVisible();
+  await page.getByRole('button', { name: 'Editar série 4' }).click();
+  await page.getByRole('button', { name: 'Apagar série' }).click();
+  await expect(page.getByRole('button', { name: 'Editar série 4' })).toHaveCount(0);
   // persistência: recarregar não perde nada
   await page.reload();
   await expect(page.getByRole('button', { name: 'Editar série 3' })).toBeVisible();
@@ -127,6 +133,11 @@ test('backup: exportar e restaurar', async ({ page }) => {
   page.on('dialog', d => d.accept());
   await page.locator('input[type=file]').setInputFiles(file!);
   await expect(page.getByRole('status')).toContainText('restaurado');
+  // o estado anterior ficou numa cópia automática que se pode repor
+  const snaps = page.getByRole('region', { name: 'Cópias automáticas' });
+  await expect(snaps).toContainText('0 treinos');
+  await snaps.getByRole('button', { name: 'Repor' }).first().click();
+  await expect(page.getByRole('status')).toContainText('Cópia reposta');
   done();
 });
 
@@ -243,4 +254,19 @@ test.describe('scroll', () => {
     await expect(page.getByRole('button', { name: 'Série extra' })).toBeInViewport();
     await expect(page.getByRole('button', { name: 'Editar série 6' })).toBeAttached();
   });
+});
+
+test('valor escrito no stepper é gravado mesmo sem fechar o teclado (iOS)', async ({ page }) => {
+  const done = watchErrors(page);
+  await open(page);
+  await createPlan(page, ['Supino plano com barra']);
+  await tab(page, 'Hoje').click();
+  await page.getByRole('button', { name: /Começar Push/ }).click();
+  const kg = page.getByLabel('Carga em kg', { exact: true });
+  await kg.fill('82,5');
+  await expect(kg).toBeFocused();
+  // dispatchEvent não tira o foco do campo, como um toque num botão no iOS
+  await page.getByRole('button', { name: 'Registar série 1' }).dispatchEvent('click');
+  await expect(page.getByRole('button', { name: 'Editar série 1' })).toContainText('82,5');
+  done();
 });

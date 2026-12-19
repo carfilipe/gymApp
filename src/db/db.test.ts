@@ -1,7 +1,9 @@
 import Dexie from 'dexie';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, EXAMPLE_PLAN_NAME, exportBackup, ForjaDB, importBackup, setsToCsv, validateBackup } from './db';
-import { deleteSet, finishSession, lastSetsFor, logSet, nextDay, openSession, startSession } from './actions';
+import { deleteSet, finishSession, lastSetsFor, logSet, nextDay, openSession, restoreSet, startSession, deleteSession } from './actions';
+import { getSnapshot, listSnapshots, MAX_SNAPSHOTS, snapshotDb } from './snapshots';
+import { SCHEMA_VERSION } from './db';
 import { activatePlan, addDay, addSlot, createPlan, createPlanFromTemplate, deleteDay, deletePlan, duplicateDay, duplicatePlan, moveItem } from './planActions';
 import { DEFAULT_ANSWERS, generatePlan } from '../domain/generator';
 import { LIBRARY } from './seed';
@@ -12,6 +14,7 @@ beforeEach(async () => {
   await db.delete();
   await db.open();
   await seedLibrary();
+  await snapshotDb.snapshots.clear();
 });
 
 const mkPlan = () => createPlan({ name: 'Teste', weeks: 4, days: ['A', 'B', 'C'] });
@@ -214,5 +217,76 @@ describe('migração v1 → v2', () => {
     const n = new ForjaDB('mig-b'); await n.open();
     expect(await n.plans.count()).toBe(1);
     n.close(); await Dexie.delete('mig-b');
+  });
+});
+
+describe('cópias automáticas antes de restaurar', () => {
+  const withSession = async () => {
+    const sid = await startSession();
+    await logSet({ sessionId: sid, exerciseId: 'supino-barra', kind: 'work', kg: 80, reps: 8, rir: 2 });
+    await finishSession(sid);
+    return sid;
+  };
+  it('guarda o estado atual antes de substituir e permite repô-lo', async () => {
+    const sid = await withSession();
+    const empty = { ...(await exportBackup()), sessions: [], sets: [], plans: [], planDays: [], planSlots: [] };
+    await importBackup(empty);
+    expect(await db.sessions.count()).toBe(0);
+    const [snap] = await listSnapshots();
+    expect(snap).toMatchObject({ sessions: 1, sets: 1 });
+    expect((snap as { data?: unknown }).data).toBeUndefined();
+    const full = await getSnapshot(snap.id!);
+    await importBackup(full!.data);
+    expect(await db.sessions.get(sid)).toBeTruthy();
+    expect(await db.sets.count()).toBe(1);
+    // repor também guardou o estado vazio anterior? não: estava vazio, não há nada a guardar
+    expect(await listSnapshots()).toHaveLength(1);
+  });
+  it('não cria cópia quando a BD está vazia', async () => {
+    await importBackup(await exportBackup());
+    expect(await listSnapshots()).toHaveLength(0);
+  });
+  it(`mantém só as ${MAX_SNAPSHOTS} mais recentes`, async () => {
+    await withSession();
+    const b = await exportBackup();
+    for (let i = 0; i < MAX_SNAPSHOTS + 2; i++) await importBackup(b);
+    expect(await listSnapshots()).toHaveLength(MAX_SNAPSHOTS);
+  });
+  it('backup inválido não cria cópia nem toca nos dados', async () => {
+    await withSession();
+    await expect(importBackup({ app: 'outra' })).rejects.toThrow();
+    expect(await listSnapshots()).toHaveLength(0);
+    expect(await db.sessions.count()).toBe(1);
+  });
+});
+
+describe('desfazer apagar série', () => {
+  it('repõe a série com o mesmo id e a numeração certa', async () => {
+    let t = 1_000_000;
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => (t += 1000));
+    const sid = await startSession();
+    const a = await logSet({ sessionId: sid, exerciseId: 'supino-barra', kind: 'work', kg: 80, reps: 8, rir: 2 });
+    const b = await logSet({ sessionId: sid, exerciseId: 'supino-barra', kind: 'work', kg: 80, reps: 7, rir: 1 });
+    await logSet({ sessionId: sid, exerciseId: 'supino-barra', kind: 'work', kg: 80, reps: 6, rir: 0 });
+    await deleteSet(b.id);
+    await restoreSet(b);
+    const xs = await db.sets.where('sessionId').equals(sid).sortBy('setIndex');
+    expect(xs.map(x => x.reps)).toEqual([8, 7, 6]);
+    expect(xs.map(x => x.setIndex)).toEqual([0, 1, 2]);
+    expect(xs[0].id).toBe(a.id);
+    spy.mockRestore();
+  });
+  it('não repõe se o treino já não existe', async () => {
+    const sid = await startSession();
+    const a = await logSet({ sessionId: sid, exerciseId: 'supino-barra', kind: 'work', kg: 80, reps: 8, rir: 2 });
+    await deleteSession(sid);
+    await restoreSet(a);
+    expect(await db.sets.count()).toBe(0);
+  });
+});
+
+describe('esquema', () => {
+  it('a última versão declarada é SCHEMA_VERSION', () => {
+    expect(db.verno).toBe(SCHEMA_VERSION);
   });
 });

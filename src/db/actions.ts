@@ -63,6 +63,19 @@ export async function deleteSet(id: string) {
   });
 }
 
+/** Repõe uma série apagada (desfazer), com o mesmo id e na mesma posição, e renumera as do exercício. */
+export async function restoreSet(entry: SetEntry) {
+  await db.transaction('rw', db.sessions, db.sets, async () => {
+    if (!(await db.sessions.get(entry.sessionId))) return;
+    const others = (await db.sets.where('[sessionId+exerciseId]').equals([entry.sessionId, entry.exerciseId]).toArray())
+      .filter(x => x.id !== entry.id).sort((a, b) => a.setIndex - b.setIndex);
+    // Volta ao lugar onde estava (desfazer), mesmo que outras séries tenham sido registadas depois.
+    others.splice(Math.min(entry.setIndex, others.length), 0, entry);
+    await db.sets.put({ ...entry, setIndex: others.indexOf(entry) });
+    await Promise.all(others.map((x, i) => (x !== entry && x.setIndex !== i ? db.sets.update(x.id, { setIndex: i }) : null)));
+  });
+}
+
 export async function finishSession(id: string, notes?: string) {
   const count = await db.sets.where('sessionId').equals(id).count();
   if (count === 0) { await db.sessions.delete(id); return false; }
