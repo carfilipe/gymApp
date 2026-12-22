@@ -39,7 +39,7 @@ describe('e1rm', () => {
   it('valores inválidos dão 0', () => expect(e1rm(0, 5)).toBe(0));
 });
 
-import { deloadSets, isDeloadWeek, isRecord } from './progression';
+import { deloadSets, e1rmReliable, isDeloadWeek, isRecord, isRepRecord } from './progression';
 
 describe('recordes e deload', () => {
   it('recorde só acima do melhor anterior', () => {
@@ -106,5 +106,25 @@ describe('progressão com RIR e estagnação', () => {
   });
   it('peso corporal (0 kg) nunca sugere baixar carga', () => {
     expect(suggestNext(x3(0, 6, 0), T, 0, x3(0, 6, 0)).reason).toBe('abaixo-da-gama');
+  });
+});
+
+describe('recordes fiáveis', () => {
+  it('e1RM só é fiável até 12 reps até à falha', () => {
+    expect(e1rmReliable({ kg: 50, reps: 10, rir: 2 })).toBe(true);
+    expect(e1rmReliable({ kg: 20, reps: 15, rir: 1 })).toBe(false);
+    expect(e1rmReliable({ kg: 50, reps: 10, rir: 4 })).toBe(false);
+  });
+  it('série de isolamento com muitas reps não dá recorde de e1RM', () => {
+    expect(isRecord({ kg: 20, reps: 15, rir: 1 }, 10)).toBe(false);
+  });
+  it('recorde de repetições: mais carga com as mesmas ou mais reps do que alguma vez', () => {
+    const prev = [{ kg: 80, reps: 8, rir: 2 }, { kg: 85, reps: 5, rir: 1 }];
+    expect(isRepRecord({ kg: 82.5, reps: 8, rir: 1 }, prev)).toBe(true);
+    expect(isRepRecord({ kg: 80, reps: 9, rir: 1 }, prev)).toBe(true);
+    expect(isRepRecord({ kg: 85, reps: 5, rir: 1 }, prev)).toBe(false);
+    expect(isRepRecord({ kg: 82.5, reps: 5, rir: 1 }, prev)).toBe(false);
+    expect(isRepRecord({ kg: 100, reps: 1, rir: 0 }, [])).toBe(false);
+    expect(isRepRecord({ kg: 0, reps: 20, rir: 0 }, [{ kg: 0, reps: 10, rir: 0 }])).toBe(false);
   });
 });
