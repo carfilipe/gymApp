@@ -1,7 +1,7 @@
 import Dexie from 'dexie';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, EXAMPLE_PLAN_NAME, exportBackup, ForjaDB, importBackup, setsToCsv, validateBackup } from './db';
-import { deleteSet, finishSession, lastSetsFor, logSet, nextDay, openSession, restoreSet, startSession, deleteSession } from './actions';
+import { deleteSet, finishSession, lastSetsFor, logSet, nextDay, openSession, recentSessionSets, restoreSet, startSession, deleteSession } from './actions';
 import { getSnapshot, listSnapshots, MAX_SNAPSHOTS, snapshotDb } from './snapshots';
 import { SCHEMA_VERSION } from './db';
 import { activatePlan, addDay, addSlot, createPlan, createPlanFromTemplate, deleteDay, deletePlan, duplicateDay, duplicatePlan, moveItem } from './planActions';
@@ -288,5 +288,36 @@ describe('desfazer apagar série', () => {
 describe('esquema', () => {
   it('a última versão declarada é SCHEMA_VERSION', () => {
     expect(db.verno).toBe(SCHEMA_VERSION);
+  });
+});
+
+describe('base da progressão', () => {
+  it('recentSessionSets ignora a sessão atual, sessões de deload e devolve as 2 últimas', async () => {
+    let t = 2_000_000;
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => (t += 60_000));
+    const mk = async (kg: number, deload: 0 | 1) => {
+      const sid = await startSession();
+      await db.sessions.update(sid, { deload });
+      await logSet({ sessionId: sid, exerciseId: 'supino-barra', kind: 'work', kg, reps: 8, rir: 2 });
+      await finishSession(sid);
+      return sid;
+    };
+    await mk(80, 0); await mk(82.5, 0); await mk(60, 1);
+    const cur = await startSession();
+    await logSet({ sessionId: cur, exerciseId: 'supino-barra', kind: 'work', kg: 85, reps: 8, rir: 2 });
+    const r = await recentSessionSets('supino-barra', cur, 2);
+    expect(r.map(x => x[0].kg)).toEqual([82.5, 80]);
+    spy.mockRestore();
+  });
+  it('sessão iniciada na semana de deload fica marcada', async () => {
+    const pid = await createPlan({ name: 'D', weeks: 4, days: ['A'] });
+    await db.plans.update(pid, { startedAt: Date.now() - 21 * 86_400_000 });
+    const day = (await db.planDays.where('planId').equals(pid).first())!;
+    const sid = await startSession(day);
+    expect((await db.sessions.get(sid))!.deload).toBe(1);
+    await finishSession(sid);
+    await db.plans.update(pid, { startedAt: Date.now() });
+    const s2 = await startSession(day);
+    expect((await db.sessions.get(s2))!.deload).toBe(0);
   });
 });

@@ -99,7 +99,7 @@ export function Progress({ exerciseId }: { exerciseId?: string }) {
             </div>
           );
         })}
-        <span className="muted" style={{ fontSize: 12 }}>Conta séries de trabalho com RIR ≤ 4. Referência típica para hipertrofia: ~10–20 séries/músculo/semana.</span>
+        <span className="muted" style={{ fontSize: 12 }}>Conta séries de trabalho (sem aquecimentos), pelo músculo principal do exercício. Referência típica para hipertrofia: ~10–20 séries/músculo/semana.</span>
       </section>
 
       <section className="card">

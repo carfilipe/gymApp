@@ -48,13 +48,15 @@ export function records(sets: SetEntry[]): Records {
   return r;
 }
 
-/** Séries de trabalho "efetivas" (RIR ≤ 4 ou sem RIR registado) por grupo muscular, numa janela temporal. */
+/**
+ * Séries de trabalho por grupo muscular (principal), numa janela temporal. Aquecimentos e séries a 0 reps não contam.
+ * (Não se filtra por RIR: o botão "4+" grava 4, por isso um filtro "RIR > 4" nunca excluía nada.)
+ */
 export function setsPerMuscle(sets: SetEntry[], exercises: Exercise[], from: number, to: number): Map<Muscle, number> {
   const m = new Map(exercises.map(e => [e.id, e.muscle]));
   const out = new Map<Muscle, number>();
   for (const s of workSets(sets)) {
     if (s.doneAt < from || s.doneAt >= to) continue;
-    if (s.rir != null && s.rir > 4) continue;
     const mu = m.get(s.exerciseId);
     if (mu) out.set(mu, (out.get(mu) ?? 0) + 1);
   }
@@ -76,6 +78,7 @@ export function sessionsPerWeek(sessions: Session[], now: number, n: number): { 
 
 /** Semana atual do mesociclo (1-based), cíclica. */
 export function mesoWeek(startedAt: number, weeks: number, now: number): number {
-  const diff = Math.floor((weekStart(now) - weekStart(startedAt)) / (7 * DAY));
+  // round, não floor: entre semanas com mudança de hora a diferença é n semanas ± 1 h.
+  const diff = Math.round((weekStart(now) - weekStart(startedAt)) / (7 * DAY));
   return weeks > 0 ? (((diff % weeks) + weeks) % weeks) + 1 : diff + 1;
 }

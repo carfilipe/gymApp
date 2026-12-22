@@ -1,5 +1,7 @@
 import { db, uid } from './db';
 import type { PlanDay, PlanSlot, Session, SetEntry, SetKind } from './types';
+import { isDeloadWeek } from '../domain/progression';
+import { mesoWeek } from '../domain/stats';
 
 export async function activePlan() {
   return db.plans.where('active').equals(1).first();
@@ -35,8 +37,11 @@ export async function startSession(day?: PlanDay): Promise<string> {
   const existing = await openSession();
   if (existing) return existing.id;
   const slots = day ? await daySlots(day.id) : [];
+  const plan = day ? await db.plans.get(day.planId) : undefined;
+  const now = Date.now();
+  const deload = plan && isDeloadWeek(mesoWeek(plan.startedAt, plan.weeks, now), plan.weeks) ? 1 : 0;
   const id = uid();
-  await db.sessions.add({ id, planDayId: day?.id, name: day?.name ?? 'Treino livre', startedAt: Date.now(), exerciseOrder: slots.map(s => s.exerciseId) });
+  await db.sessions.add({ id, planDayId: day?.id, name: day?.name ?? 'Treino livre', startedAt: now, exerciseOrder: slots.map(s => s.exerciseId), deload });
   return id;
 }
 
@@ -96,4 +101,22 @@ export async function lastSetsFor(exerciseId: string, beforeSessionId?: string):
   const sid = recent.find(s => s.sessionId !== beforeSessionId)?.sessionId;
   if (!sid) return [];
   return recent.filter(s => s.sessionId === sid).sort((a, b) => a.setIndex - b.setIndex);
+}
+
+/**
+ * Séries das últimas `n` sessões em que o exercício foi feito (mais recente primeiro), excluindo a sessão
+ * atual, sessões de deload e sessões apagadas. Base da sugestão de carga e da coluna "anterior".
+ */
+export async function recentSessionSets(exerciseId: string, beforeSessionId?: string, n = 2): Promise<SetEntry[][]> {
+  const recent = await db.sets.where('[exerciseId+doneAt]').between([exerciseId, 0], [exerciseId, Infinity]).reverse().limit(300).toArray();
+  const ids = [...new Set(recent.map(s => s.sessionId))].filter(id => id !== beforeSessionId);
+  const sessions = await db.sessions.bulkGet(ids);
+  const out: SetEntry[][] = [];
+  for (const [i, id] of ids.entries()) {
+    const se = sessions[i];
+    if (!se || se.deload === 1) continue;
+    out.push(recent.filter(s => s.sessionId === id).sort((a, b) => a.setIndex - b.setIndex));
+    if (out.length >= n) break;
+  }
+  return out;
 }

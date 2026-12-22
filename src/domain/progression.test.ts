@@ -66,3 +66,45 @@ describe('recordes e deload', () => {
     }
   });
 });
+
+describe('progressão com RIR e estagnação', () => {
+  const T = { sets: 3, repMin: 8, repMax: 12, rirTarget: 2 };
+  const x3 = (kg: number, reps: number, rir: number | null) => [1, 2, 3].map(() => ({ kg, reps, rir }));
+
+  it('topo da gama mas muito mais perto da falha do que o alvo → consolida a carga', () => {
+    const s = suggestNext(x3(60, 12, 0), T, 2.5);
+    expect(s).toMatchObject({ kg: 60, reason: 'consolidar' });
+  });
+  it('topo da gama a RIR alvo − 1 ainda sobe', () => {
+    expect(suggestNext(x3(60, 12, 1), T, 2.5)).toMatchObject({ kg: 62.5, reason: 'subir-carga' });
+  });
+  it('topo da gama sem RIR registado sobe (só reps contam)', () => {
+    expect(suggestNext(x3(60, 12, null), T, 2.5).reason).toBe('subir-carga');
+  });
+  it('séries claramente fáceis (RIR ≥ alvo + 2) sobem já, sem chegar ao topo', () => {
+    expect(suggestNext(x3(60, 9, 4), T, 2.5)).toMatchObject({ kg: 62.5, reps: 8, reason: 'facil' });
+  });
+  it('fácil só com RIR registado em todas as séries', () => {
+    const s = suggestNext([{ kg: 60, reps: 9, rir: 4 }, { kg: 60, reps: 9, rir: null }, { kg: 60, reps: 9, rir: 4 }], T, 2.5);
+    expect(s.reason).toBe('mais-reps');
+  });
+  it('duas sessões abaixo da gama com a mesma carga → sugere −10 % sem a aplicar', () => {
+    const s = suggestNext(x3(100, 6, 0), T, 2.5, x3(100, 7, 0));
+    expect(s.reason).toBe('estagnacao');
+    expect(s.kg).toBe(100);
+    expect(s.lighterKg).toBe(90);
+    expect(s.text).toContain('90 kg');
+  });
+  it('carga reduzida fica num múltiplo de meio incremento', () => {
+    const s = suggestNext(x3(37.5, 6, 0), T, 2.5, x3(37.5, 6, 0));
+    expect((s.lighterKg! / 1.25) % 1).toBeCloseTo(0, 6);
+    expect(s.lighterKg!).toBeLessThan(37.5);
+  });
+  it('não é estagnação se a sessão anterior foi com outra carga ou dentro da gama', () => {
+    expect(suggestNext(x3(100, 6, 0), T, 2.5, x3(97.5, 6, 0)).reason).toBe('abaixo-da-gama');
+    expect(suggestNext(x3(100, 6, 0), T, 2.5, x3(100, 9, 1)).reason).toBe('abaixo-da-gama');
+  });
+  it('peso corporal (0 kg) nunca sugere baixar carga', () => {
+    expect(suggestNext(x3(0, 6, 0), T, 0, x3(0, 6, 0)).reason).toBe('abaixo-da-gama');
+  });
+});

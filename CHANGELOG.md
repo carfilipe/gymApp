@@ -2,6 +2,17 @@
 
 Formato: versão · data · o que muda para quem usa a app. Versões seguem `package.json` (visível em Definições).
 
+## 0.4.1 · 2026-12-19 — Progressão com RIR e estagnação
+
+- **A sugestão de carga passa a usar o RIR** (quando o registas):
+  - topo da gama em todas as séries mas bem mais perto da falha do que o alvo (ex.: RIR 0 com alvo 2) → mantém a carga até sair ao RIR alvo;
+  - séries claramente fáceis (RIR ≥ alvo + 2 em todas) → sobe já a carga, sem esperar pelo topo da gama.
+- **Estagnação:** duas sessões seguidas abaixo da gama com a mesma carga → sugere baixar ~10 % e voltar a subir, com um botão "Usar X kg". Nunca é aplicado sozinho.
+- **Deload não estraga a sugestão seguinte:** as sessões feitas em semana de deload ficam marcadas ao iniciar e não servem de base à progressão nem à coluna "Anterior".
+- **RIR começa vazio em cada série.** Antes ficava pré-preenchido com o alvo e era gravado mesmo sem tocar, o que enganava a progressão e o e1RM. Agora só fica registado se tocares (continua opcional).
+- **Correção:** a semana do mesociclo podia ficar uma semana atrasada depois da mudança para a hora de verão.
+- **Correção:** o texto "séries com RIR ≤ 4" na Evolução não correspondia ao que era contado; agora conta todas as séries de trabalho, como sempre contou.
+
 ## 0.4.0 · 2026-12-19 — Gerador com volume equilibrado
 
 - **Mais volume onde importa.** No plano por defeito (avançado, 4 dias × 60 min), peito passa de 8 para 10 séries/semana, costas mantém 10, quadríceps 14 e isquiotibiais 12; o deltoide lateral passa a ter 2 dias por semana (antes 1, com 2 séries).

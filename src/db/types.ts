@@ -77,6 +77,8 @@ export interface Session {
   notes?: string;
   /** Ordem dos exercícios nesta sessão (permite trocar/adicionar sem mexer no plano). */
   exerciseOrder: Id[];
+  /** 1 = feita numa semana de deload (fixado ao iniciar; não serve de base à progressão). Sem índice: não muda o esquema. */
+  deload?: 0 | 1;
 }
 
 export type SetKind = 'work' | 'warmup';
