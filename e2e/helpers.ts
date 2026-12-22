@@ -66,14 +66,23 @@ export async function expectSheetUsable(page: Page) {
 /** Verifica que o último controlo do ecrã atual pode ser deslocado até ficar visível e tocável. */
 export async function expectScreenUsable(page: Page) {
   const blocked = await page.locator('main.screen').evaluate(async screen => {
-    const els = Array.from(screen.querySelectorAll<HTMLElement>('button, input, select, a'));
-    const last = els[els.length - 1];
-    if (!last) return [];
-    last.scrollIntoView({ block: 'end' });
-    await new Promise(r => requestAnimationFrame(r));
-    const r = last.getBoundingClientRect();
-    const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-    return hit && last.contains(hit) ? [] : [(last.textContent || last.tagName).trim().slice(0, 40)];
+    // Listas carregadas da BD podem crescer depois do primeiro render (useLiveQuery): repete até
+    // estabilizar, para o teste não depender da velocidade da máquina. Um controlo tapado a sério
+    // continua tapado em todas as tentativas.
+    let label = '';
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const els = Array.from(screen.querySelectorAll<HTMLElement>('button, input, select, a'));
+      const last = els[els.length - 1];
+      if (!last) return [];
+      last.scrollIntoView({ block: 'end' });
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const r = last.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      if (hit && last.contains(hit)) return [];
+      label = (last.textContent || last.tagName).trim().slice(0, 40);
+      await new Promise(r => setTimeout(r, 100));
+    }
+    return [label];
   });
   expect(blocked, `tapado: ${blocked.join(', ')}`).toEqual([]);
 }

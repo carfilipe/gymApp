@@ -2,6 +2,16 @@
 
 Formato: versão · data · o que muda para quem usa a app. Versões seguem `package.json` (visível em Definições).
 
+## 0.5.0 · 2026-12-22 — Treino: aquecimento, troca e recordes
+
+- **Aquecimento sugerido.** Antes da primeira série de trabalho de um exercício aparece a rampa para a carga escolhida (barra: barra × 10, ~50 % × 5, ~70 % × 3, ~85 % × 1; halteres/máquina: ~50 % × 8, ~75 % × 3). Um toque em cada passo regista-o como aquecimento; a carga de trabalho fica como estava. Não aparece em deload nem em cargas leves.
+- **Trocar sugere primeiro exercícios do mesmo padrão** (ex.: supino com barra → supino com halteres, máquina…); para exercícios teus, os do mesmo músculo.
+- **Recordes por repetições:** "82,5 kg × 8 — nunca tinhas feito tanto com 8+ reps". O recorde de e1RM passa a contar só séries com reps + RIR ≤ 12 (acima disso a estimativa é ruído; acabaram os "recordes" em isolamentos a 15 reps).
+- **Valores improváveis pedem confirmação** (ex.: 800 kg em vez de 80): acima de 1,5× a tua melhor carga (+20 kg), de 500 kg ou de 50 reps.
+- **O mesmo exercício já não fica duas vezes no treino** ao trocar ou adicionar: a app vai para o que já lá está (antes as séries das duas posições misturavam-se).
+- **Teclado aberto:** a doca com o botão Registar sobe acima do teclado.
+- Testes E2E: a verificação de "controlo tapado" espera que as listas da BD acabem de carregar (era intermitente em máquinas lentas).
+
 ## 0.4.1 · 2026-12-19 — Progressão com RIR e estagnação
 
 - **A sugestão de carga passa a usar o RIR** (quando o registas):

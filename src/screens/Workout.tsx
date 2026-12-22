@@ -14,7 +14,10 @@ import type { PlanSlot, SetEntry, SetKind } from '../db/types';
 import { infoFor } from '../domain/exerciseInfo';
 import { fmtClock, fmtDate, fmtNum } from '../domain/format';
 import { platesFor } from '../domain/plates';
-import { deloadSets, e1rm, isDeloadWeek, isRecord, suggestNext } from '../domain/progression';
+import { deloadSets, e1rm, e1rmReliable, isDeloadWeek, isRecord, isRepRecord, suggestNext } from '../domain/progression';
+import { alternativesFor } from '../domain/generator';
+import { warmupRamp } from '../domain/warmup';
+import { useKeyboardInset } from '../lib/useKeyboardInset';
 import { mesoWeek, volume, workSets } from '../domain/stats';
 import { go, seg } from '../router';
 
@@ -46,15 +49,17 @@ export function Workout({ sessionId }: { sessionId: string }) {
   const slot = deload ? { ...baseSlot, sets: deloadSets(baseSlot.sets), rirTarget: Math.max(baseSlot.rirTarget, 3) } : baseSlot;
 
   const hist = useLiveQuery(async () => {
-    if (!exId) return { exId, last: [] as SetEntry[], previous: [] as SetEntry[], prevBest: 0 };
+    if (!exId) return { exId, last: [] as SetEntry[], previous: [] as SetEntry[], prevBest: 0, prevSets: [] as SetEntry[] };
     const [recent, all] = await Promise.all([recentSessionSets(exId, sessionId, 2), db.sets.where('exerciseId').equals(exId).toArray()]);
-    const prevBest = Math.max(0, ...workSets(all.filter(s => s.sessionId !== sessionId)).map(s => e1rm(s.kg, s.reps, s.rir)));
-    return { exId, last: recent[0] ?? [], previous: recent[1] ?? [], prevBest };
+    const prevSets = workSets(all.filter(s => s.sessionId !== sessionId));
+    const prevBest = Math.max(0, ...prevSets.filter(e1rmReliable).map(s => e1rm(s.kg, s.reps, s.rir)));
+    return { exId, last: recent[0] ?? [], previous: recent[1] ?? [], prevBest, prevSets };
   }, [exId, sessionId]);
   const histReady = hist !== undefined && hist.exId === exId;
   const last = histReady ? hist.last : [];
   const prevWork = histReady ? hist.previous.filter(s => s.kind === 'work') : [];
   const prevBest = histReady ? hist.prevBest : 0;
+  const prevSets = histReady ? hist.prevSets : [];
 
   const mine = useMemo(() => sets.filter(s => s.exerciseId === exId), [sets, exId]);
   const work = mine.filter(s => s.kind === 'work');
@@ -99,6 +104,8 @@ export function Workout({ sessionId }: { sessionId: string }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id); }, []);
   const timer = useRest();
+  // Teclado aberto num stepper: a doca sobe para o botão Registar continuar visível (iOS não encolhe o layout).
+  const kb = useKeyboardInset(true);
 
   const [picker, setPicker] = useState<null | 'add' | 'swap'>(null);
   const [finishing, setFinishing] = useState(false);
@@ -116,6 +123,18 @@ export function Workout({ sessionId }: { sessionId: string }) {
   const nextId = order[idx + 1];
   const plates = ex?.equipment === 'Barra' && kg > 20 ? platesFor(kg) : null;
   const exInfo = ex ? infoFor(ex.id) : undefined;
+  const warmupDone = (w: { kg: number; reps: number }) => mine.some(s => s.kind === 'warmup' && s.kg === w.kg && s.reps === w.reps);
+  const ramp = ex && work.length === 0 && !editing && !deload ? warmupRamp(kg, ex.equipment, ex.increment) : [];
+  const logWarmup = async (w: { kg: number; reps: number }) => {
+    unlockAudio();
+    if (!ex) return;
+    await logSet({ sessionId, exerciseId: ex.id, kind: 'warmup', kg: w.kg, reps: w.reps, rir: null });
+    rest.start(60);
+  };
+  const altIds = ex ? alternativesFor(ex.id) : [];
+  const swapSuggested = !ex ? [] : (altIds.length
+    ? altIds.map(id => exercises.get(id)).filter((e): e is NonNullable<typeof e> => !!e && !e.archived && e.id !== ex.id)
+    : [...exercises.values()].filter(e => e.muscle === ex.muscle && e.id !== ex.id && !e.archived).sort((a, b) => a.name.localeCompare(b.name, 'pt'))).slice(0, 8);
 
   const submit = async () => {
     unlockAudio();
@@ -125,12 +144,22 @@ export function Workout({ sessionId }: { sessionId: string }) {
       setEditing(null); prefilledFor.current = '';
       return;
     }
-    const sessionBest = Math.max(0, ...work.map(s => e1rm(s.kg, s.reps, s.rir)));
+    // Valores improváveis (erro de escrita) contaminam recordes e gráficos: confirmar antes de gravar.
+    const topBefore = Math.max(0, ...prevSets.map(s => s.kg), ...work.map(s => s.kg));
+    if ((topBefore > 0 && kg > Math.max(topBefore * 1.5, topBefore + 20)) || kg > 500 || reps > 50) {
+      if (!confirm(`Confirmas ${kgTxt(kg)} kg × ${reps}? É muito acima do teu histórico.`)) return;
+    }
+    const sessionBest = Math.max(0, ...work.filter(e1rmReliable).map(s => e1rm(s.kg, s.reps, s.rir)));
     const entry = await logSet({ sessionId, exerciseId: ex.id, kind, kg, reps, rir: kind === 'warmup' ? null : rir });
-    if (kind === 'work' && prevBest > 0 && isRecord(entry, Math.max(prevBest, sessionBest))) {
-      setPrIds(p => new Set(p).add(entry.id));
-      toast(`Novo recorde em ${ex.name}: e1RM ${fmtNum(e1rm(kg, reps, rir), 1)} kg`);
-      navigator.vibrate?.(60);
+    if (kind === 'work') {
+      const e1rmPr = prevBest > 0 && isRecord(entry, Math.max(prevBest, sessionBest));
+      const repPr = !e1rmPr && isRepRecord(entry, [...prevSets, ...work]);
+      if (e1rmPr || repPr) {
+        setPrIds(p => new Set(p).add(entry.id));
+        toast(e1rmPr ? `Novo recorde em ${ex.name}: e1RM ${fmtNum(e1rm(kg, reps, rir), 1)} kg`
+          : `Recorde em ${ex.name}: ${kgTxt(kg)} kg × ${reps} (nunca tinhas feito tanto com ${reps}+ reps)`);
+        navigator.vibrate?.(60);
+      }
     }
     rest.start(kind === 'warmup' ? 60 : slot.restSec);
     setRir(null);
@@ -143,7 +172,10 @@ export function Workout({ sessionId }: { sessionId: string }) {
 
   const changeOrder = async (mut: (o: string[]) => string[]) => db.sessions.update(sessionId, { exerciseOrder: mut([...order]) });
   const onPick = async (id: string) => {
-    if (picker === 'swap' && exId && mine.length === 0) await changeOrder(o => o.map((x, i) => (i === idx ? id : x)));
+    const at = order.indexOf(id);
+    // Nunca o mesmo exercício duas vezes na sessão (as séries das duas posições misturavam-se): vai para o que já existe.
+    if (at >= 0 && picker === 'swap') { if (mine.length === 0 && at !== idx) { await changeOrder(o => o.filter((_, i) => i !== idx)); setIdx(at > idx ? at - 1 : at); } else setIdx(at); }
+    else if (picker === 'swap' && exId && mine.length === 0) await changeOrder(o => o.map((x, i) => (i === idx ? id : x)));
     else if (picker === 'swap') { await changeOrder(o => { o.splice(idx + 1, 0, id); return o; }); setIdx(idx + 1); }
     else {
       const at = order.indexOf(id);
@@ -248,6 +280,20 @@ export function Workout({ sessionId }: { sessionId: string }) {
                 </div>
               )}
             </div>
+            {ramp.length > 0 && (
+              <div className="col" style={{ gap: 6 }} aria-label="Aquecimento sugerido">
+                <span className="label">Aquecimento sugerido · toca para registar</span>
+                <div className="chips">
+                  {ramp.map((w, i) => {
+                    const done = warmupDone(w);
+                    return (
+                      <button key={i} className={`btn sm${done ? ' pressed' : ''}`} aria-pressed={done}
+                        aria-label={`Aquecimento sugerido ${kgTxt(w.kg)} kg × ${w.reps}`} onClick={() => logWarmup(w)}>{kgTxt(w.kg)} × {w.reps}</button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             {plates && (
               <span className="muted small"><Icon name="calc" size={14} /> Por lado (barra 20 kg): <span className="text-2">{plates.perSide.map(p => kgTxt(p)).join(' + ') || '—'}</span>
                 {Math.abs(plates.remainder) > 0.01 && <span style={{ color: 'var(--warn)' }}> · faltam {kgTxt(plates.remainder)} kg</span>}</span>
@@ -257,7 +303,7 @@ export function Workout({ sessionId }: { sessionId: string }) {
         )}
       </main>
 
-      <div className="dock">
+      <div className="dock" style={kb ? { transform: `translateY(-${kb}px)` } : undefined}>
         {ex && (
           <>
             <div className="grid2">
@@ -302,6 +348,7 @@ export function Workout({ sessionId }: { sessionId: string }) {
       </div>
 
       <ExercisePicker open={picker !== null} onClose={() => setPicker(null)} onPick={e => onPick(e.id)}
+        suggested={picker === 'swap' ? swapSuggested : []} suggestedLabel={altIds.length ? 'Do mesmo padrão' : `Mesmo músculo (${ex?.muscle ?? ''})`}
         title={picker === 'swap' ? 'Trocar exercício' : 'Adicionar exercício'} />
 
       <Sheet open={info && !!ex} onClose={() => setInfo(false)} title={ex?.name ?? ''}>

@@ -361,3 +361,16 @@ function label(t: SlotType): string {
 
 /** Para os testes: todos os ids referidos pelo gerador. */
 export const GENERATOR_IDS = [...new Set([...Object.values(SLOTS).flatMap(s => s.candidates), ...Object.values(STRESS).flat()])];
+
+/**
+ * Alternativas a um exercício para a troca no treino: os outros candidatos dos padrões de movimento
+ * em que ele aparece, pela ordem de preferência do gerador (ex.: supino com barra → halteres, máquina…).
+ */
+export function alternativesFor(exerciseId: string): string[] {
+  const out: string[] = [];
+  for (const def of Object.values(SLOTS)) {
+    if (!def.candidates.includes(exerciseId)) continue;
+    for (const id of def.candidates) if (id !== exerciseId && !out.includes(id)) out.push(id);
+  }
+  return out;
+}

@@ -5,8 +5,8 @@ import { MUSCLES, type Exercise, type Muscle } from '../db/types';
 import { ExerciseEditor, normName } from './ExerciseEditor';
 import { Sheet } from './Sheet';
 
-export function ExercisePicker({ open, onClose, onPick, title = 'Escolher exercício' }:
-  { open: boolean; onClose: () => void; onPick: (e: Exercise) => void; title?: string }) {
+export function ExercisePicker({ open, onClose, onPick, title = 'Escolher exercício', suggested = [], suggestedLabel = 'Sugestões' }:
+  { open: boolean; onClose: () => void; onPick: (e: Exercise) => void; title?: string; suggested?: Exercise[]; suggestedLabel?: string }) {
   const [q, setQ] = useState('');
   const [muscle, setMuscle] = useState<Muscle | null>(null);
   const [creating, setCreating] = useState(false);
@@ -21,6 +21,19 @@ export function ExercisePicker({ open, onClose, onPick, title = 'Escolher exerc�
         <>
           <input className="input" type="search" placeholder={`Procurar em ${all.length} exercícios`} value={q} onChange={e => setQ(e.target.value)} aria-label="Procurar exercício" />
           <MuscleFilter value={muscle} onChange={setMuscle} />
+          {!q && !muscle && suggested.length > 0 && (
+            <>
+              <span className="label">{suggestedLabel}</span>
+              <div className="list" aria-label={suggestedLabel}>
+                {suggested.map(e => (
+                  <button key={e.id} className="list-item" onClick={() => onPick(e)}>
+                    <span className="grow">{e.name}</span><span className="muted xs">{e.muscle} · {e.equipment}</span>
+                  </button>
+                ))}
+              </div>
+              <span className="label">Todos</span>
+            </>
+          )}
           <div className="list">
             {list.map(e => (
               <button key={e.id} className="list-item" onClick={() => onPick(e)}>
