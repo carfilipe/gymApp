@@ -52,6 +52,9 @@ test('treino completo: registar, editar, apagar, terminar e sugestão seguinte',
   await setStepper(page, 'Carga em kg', '80');
   await setStepper(page, 'Repetições', '12');
   for (const n of [1, 2, 3]) await page.getByRole('button', { name: `Registar série ${n}` }).click();
+  // regressão: com as 3 séries prescritas feitas, não aparece uma 4.ª linha por preencher
+  await expect(page.getByLabel('Próxima série')).toHaveCount(0);
+  await expect(page.getByLabel('Exercício cumprido')).toContainText('3 de 3 séries feitas');
   await expect(page.getByText(/Por lado \(barra 20 kg\)/)).toContainText('25 + 5');
   // descanso visível no topo
   await expect(page.getByRole('timer', { name: 'Descanso' })).toBeVisible();
@@ -61,6 +64,8 @@ test('treino completo: registar, editar, apagar, terminar e sugestão seguinte',
   await page.getByRole('button', { name: 'Guardar', exact: true }).click();
   // série extra e apagá-la
   await page.getByRole('button', { name: 'Série extra' }).click();
+  await expect(page.getByLabel('Exercício cumprido')).toContainText('(+1 extra)');
+  await expect(page.getByLabel('Próxima série')).toHaveCount(0);
   await page.getByRole('button', { name: 'Editar série 4' }).click();
   await page.getByRole('button', { name: 'Apagar série' }).click();
   await expect(page.getByRole('button', { name: 'Editar série 4' })).toHaveCount(0);

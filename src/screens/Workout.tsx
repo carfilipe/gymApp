@@ -17,6 +17,7 @@ import { platesFor } from '../domain/plates';
 import { deloadSets, e1rm, e1rmReliable, isDeloadWeek, isRecord, isRepRecord, suggestNext } from '../domain/progression';
 import { alternativesFor } from '../domain/generator';
 import { warmupRamp } from '../domain/warmup';
+import { exerciseUi } from '../domain/workout';
 import { useKeyboardInset } from '../lib/useKeyboardInset';
 import { mesoWeek, volume, workSets } from '../domain/stats';
 import { go, seg } from '../router';
@@ -119,8 +120,9 @@ export function Workout({ sessionId }: { sessionId: string }) {
 
   const doneCount = (id: string) => sets.filter(s => s.exerciseId === id && s.kind === 'work').length;
   const targetFor = (id: string) => { const n = slots.find(s => s.exerciseId === id)?.sets ?? FREE_SLOT.sets; return deload ? deloadSets(n) : n; };
-  const exerciseDone = work.length >= slot.sets;
   const nextId = order[idx + 1];
+  const ui = exerciseUi({ workDone: work.length, target: slot.sets, editing: !!editing, kind, hasNext: !!nextId });
+  const exerciseDone = ui.done;
   const plates = ex?.equipment === 'Barra' && kg > 20 ? platesFor(kg) : null;
   const exInfo = ex ? infoFor(ex.id) : undefined;
   const warmupDone = (w: { kg: number; reps: number }) => mine.some(s => s.kind === 'warmup' && s.kg === w.kg && s.reps === w.reps);
@@ -271,13 +273,18 @@ export function Workout({ sessionId }: { sessionId: string }) {
                   </button>
                 );
               })}
-              {!editing && (
+              {ui.showNextRow && (
                 <div className="set-row active" aria-label="Próxima série">
                   <span className="accent" style={{ fontWeight: 600 }}>{kind === 'warmup' ? 'A' : work.length + 1}</span>
                   <span className="muted">{kind === 'work' && lastWork[work.length] ? `${kgTxt(lastWork[work.length].kg)} × ${lastWork[work.length].reps}` : '—'}</span>
                   <b>{kgTxt(kg)}</b><b>{reps}</b><span>{kind === 'warmup' ? '—' : rir ?? '—'}</span>
                   <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5" fill="none" stroke="var(--muted)" strokeWidth="1.5" /></svg>
                 </div>
+              )}
+              {ui.done && !editing && kind === 'work' && (
+                <span className="small" style={{ color: 'var(--good)', padding: '4px 2px' }} aria-label="Exercício cumprido">
+                  ✓ {Math.min(work.length, slot.sets)} de {slot.sets} {slot.sets === 1 ? 'série feita' : 'séries feitas'}{work.length > slot.sets ? ` (+${work.length - slot.sets} extra)` : ''}
+                </span>
               )}
             </div>
             {ramp.length > 0 && (
@@ -326,7 +333,7 @@ export function Workout({ sessionId }: { sessionId: string }) {
                 }} aria-label="Apagar série"><Icon name="trash" size={18} />Apagar</button>
                 <button className="btn primary" onClick={submit}>Guardar</button>
               </div>
-            ) : exerciseDone && kind === 'work' ? (
+            ) : ui.extra ? (
               <div className="grid2" style={{ gridTemplateColumns: '1fr 1.4fr' }}>
                 <button className="btn" style={{ minHeight: 56 }} onClick={submit}>Série extra</button>
                 {nextId

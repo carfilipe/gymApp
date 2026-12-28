@@ -2,6 +2,14 @@
 
 Formato: versão · data · o que muda para quem usa a app. Versões seguem `package.json` (visível em Definições).
 
+## 0.5.1 · 2026-12-28 — Séries do treino e gerador mais fiável
+
+- **Corrigido: depois de fazer as séries prescritas (ex.: 3 × 10–15) já não aparece uma 4.ª linha por preencher.** Fica "✓ 3 de 3 séries feitas" e o botão principal passa a Seguinte/Terminar. "Série extra" continua disponível e mostra "(+1 extra)".
+- **Gerador: o volume conta pelo músculo real do exercício** (o mesmo que a Evolução usa). Antes, um peso morto no lugar do RDL contava como isquiotibiais e um pullover com halter como costas, e a pré-visualização não batia com a Evolução.
+- **Alternativas coerentes:** saíram do slot de isquiotibiais os exercícios que não os treinam (ponte de glúteo, hiperextensões, peso morto — este fica só como levantamento principal em força); com limitação lombar há sempre curl femoral/nordic. Pullover com halter (peito) trocado por pullover no cabo nas puxadas; farmer's walk saiu dos abdominais (Pallof e lenhador entram).
+- **Cortes por falta de tempo mais equilibrados:** o último exercício da semana de peito, costas, quadríceps ou isquiotibiais nunca sai; costas e isquiotibiais ficam protegidos quando já estão atrás do peito/quadríceps; os grandes grupos mantêm 2×/semana antes de um isolamento de abdominais ou gémeos. Os braços contam com metade das séries de presses/remadas como trabalho indireto.
+- Testes: invariantes do gerador verificados em mais de 10 000 combinações de respostas (séries, reps, RIR, descanso, tempo por sessão, equipamento, limitações, sem repetidos, costas ≥ 0,8 × peito (0,6 com peito como prioridade), isquiotibiais ≥ 0,5 × quadríceps em volume fracionado).
+
 ## 0.5.0 · 2026-12-22 — Treino: aquecimento, troca e recordes
 
 - **Aquecimento sugerido.** Antes da primeira série de trabalho de um exercício aparece a rampa para a carga escolhida (barra: barra × 10, ~50 % × 5, ~70 % × 3, ~85 % × 1; halteres/máquina: ~50 % × 8, ~75 % × 3). Um toque em cada passo regista-o como aquecimento; a carga de trabalho fica como estava. Não aparece em deload nem em cargas leves.
