@@ -93,6 +93,20 @@ export interface SetEntry {
   reps: number;
   rir: number | null;
   doneAt: number;
+  /**
+   * Peso corporal (kg) no momento da série, só em exercícios de peso corporal (v3). `kg` passa a ser o lastro;
+   * a carga efetiva é kg + bodyKg × fração do exercício (domain/bodyweight.ts). Guardado na série para o
+   * histórico não mudar quando o peso corporal muda.
+   */
+  bodyKg?: number;
+}
+
+/** Registo de peso corporal (v3). */
+export interface BodyWeight {
+  id: Id;
+  /** Data do registo (ms). */
+  date: number;
+  kg: number;
 }
 
 export interface Backup {
@@ -105,4 +119,6 @@ export interface Backup {
   planSlots: PlanSlot[];
   sessions: Session[];
   sets: SetEntry[];
+  /** v3+. Backups antigos não têm (lidos como lista vazia). */
+  bodyweights?: BodyWeight[];
 }

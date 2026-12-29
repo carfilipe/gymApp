@@ -2,9 +2,11 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../components/Icon';
 import { toast } from '../components/Toast';
+import { setBodyweight } from '../db/actions';
 import { db, exportBackup, importBackup, setsToCsv } from '../db/db';
 import { getSnapshot, listSnapshots } from '../db/snapshots';
-import { fmtDateLong } from '../domain/format';
+import { fmtDate, fmtDateLong, fmtNum, parseNumber } from '../domain/format';
+import { validBodyweight } from '../domain/bodyweight';
 import { saveFile } from '../lib/saveFile';
 import { go } from '../router';
 
@@ -13,10 +15,13 @@ const LAST_BACKUP = 'forja.lastBackup';
 export function Settings() {
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const weights = useLiveQuery(() => db.bodyweights.orderBy('date').reverse().limit(5).toArray(), []);
+  const [bwDraft, setBwDraft] = useState('');
   const counts = useLiveQuery(async () => ({ sessions: await db.sessions.count(), sets: await db.sets.count() }), []);
   // Recarrega a lista de cópias depois de cada importação/reposição.
   const [snapTick, setSnapTick] = useState(0);
   const snaps = useLiveQuery(() => listSnapshots().catch(() => []), [snapTick]);
+  const [, setTick] = useState(0);
   const lastBackup = Number(localStorage.getItem(LAST_BACKUP) ?? 0);
 
   useEffect(() => { navigator.storage?.persisted?.().then(setPersisted).catch(() => setPersisted(null)); }, []);
@@ -24,8 +29,12 @@ export function Settings() {
   const stamp = new Date().toISOString().slice(0, 10);
   const doBackup = async () => {
     try {
-      await saveFile(`forja-backup-${stamp}.json`, 'application/json', JSON.stringify(await exportBackup()));
-      localStorage.setItem(LAST_BACKUP, String(Date.now())); toast('Backup criado.');
+      const how = await saveFile(`forja-backup-${stamp}.json`, 'application/json', JSON.stringify(await exportBackup()));
+      const mark = () => { localStorage.setItem(LAST_BACKUP, String(Date.now())); setTick(t => t + 1); };
+      // Na folha de partilha não se sabe se o ficheiro foi mesmo guardado (pode ter ido para outra app):
+      // o lembrete só fica satisfeito quando confirmas.
+      if (how === 'shared') toast('Guardaste o ficheiro em Ficheiros / iCloud Drive?', { label: 'Sim, guardei', run: () => { mark(); toast('Backup registado.'); } });
+      else { mark(); toast('Backup descarregado.'); }
     } catch (e) { if ((e as Error).name !== 'AbortError') toast(`Erro: ${(e as Error).message}`); }
   };
   const doCsv = async () => {
@@ -50,6 +59,13 @@ export function Settings() {
       await importBackup(snap.data, undefined, undefined, 'Antes de repor uma cópia');
       setSnapTick(t => t + 1); toast('Cópia reposta.');
     } catch (e) { toast(`Não foi possível repor: ${(e as Error).message}`); }
+  };
+
+  const saveBw = async () => {
+    const kg = parseNumber(bwDraft, 1);
+    if (kg == null || !validBodyweight(kg)) { toast('Indica um peso entre 30 e 250 kg.'); return; }
+    try { await setBodyweight(kg); setBwDraft(''); toast('Peso corporal registado.'); }
+    catch (e) { toast(`Erro: ${(e as Error).message}`); }
   };
 
   const daysSince = lastBackup ? Math.floor((Date.now() - lastBackup) / 86_400_000) : null;
@@ -88,6 +104,19 @@ export function Settings() {
           ))}
         </section>
       )}
+
+      <section className="card" aria-label="Peso corporal">
+        <span className="label">Peso corporal</span>
+        <span className="text-2 small">Usado em elevações, dips, flexões e remada invertida: aí registas só o lastro e a app soma a parte do teu peso para recordes, e1RM e volume. Cada série guarda o peso do dia, por isso atualizar não muda o histórico.</span>
+        {weights && weights.length > 0 && (
+          <span className="small">Atual: <b>{fmtNum(weights[0].kg, 1)} kg</b> <span className="muted">({fmtDate(weights[0].date)}{weights.length > 1 ? ` · antes: ${weights.slice(1).map(w => `${fmtNum(w.kg, 1)} kg`).join(', ')}` : ''})</span></span>
+        )}
+        <div className="row" style={{ gap: 8 }}>
+          <input className="input" inputMode="decimal" aria-label="Peso corporal em kg" placeholder="kg, ex.: 78,5" value={bwDraft}
+            onChange={e => setBwDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void saveBw(); }} />
+          <button className="btn" onClick={saveBw} disabled={!bwDraft.trim()}>Guardar</button>
+        </div>
+      </section>
 
       <section className="card">
         <span className="label">Biblioteca</span>

@@ -1,7 +1,8 @@
 import { db, uid } from './db';
-import type { PlanDay, PlanSlot, Session, SetEntry, SetKind } from './types';
+import type { Plan, PlanDay, PlanSlot, Session, SetEntry, SetKind } from './types';
 import { isDeloadWeek } from '../domain/progression';
-import { mesoWeek } from '../domain/stats';
+import { trainedMesoWeek } from '../domain/stats';
+import { usesBodyweight, validBodyweight } from '../domain/bodyweight';
 
 export async function activePlan() {
   return db.plans.where('active').equals(1).first();
@@ -13,6 +14,14 @@ export async function planDays(planId: string): Promise<PlanDay[]> {
 
 export async function daySlots(dayId: string): Promise<PlanSlot[]> {
   return db.planSlots.where('dayId').equals(dayId).sortBy('order');
+}
+
+/** Semana atual do mesociclo do plano, contada pelas semanas em que houve treino deste plano. */
+export async function planWeek(plan: Plan, now = Date.now()): Promise<number> {
+  const dayIds = new Set((await planDays(plan.id)).map(d => d.id));
+  const starts = (await db.sessions.where('startedAt').aboveOrEqual(plan.startedAt - 7 * 86_400_000).toArray())
+    .filter(s => !!s.endedAt && !!s.planDayId && dayIds.has(s.planDayId)).map(s => s.startedAt);
+  return trainedMesoWeek(plan.startedAt, plan.weeks, starts, now);
 }
 
 export async function openSession(): Promise<Session | undefined> {
@@ -39,16 +48,19 @@ export async function startSession(day?: PlanDay): Promise<string> {
   const slots = day ? await daySlots(day.id) : [];
   const plan = day ? await db.plans.get(day.planId) : undefined;
   const now = Date.now();
-  const deload = plan && isDeloadWeek(mesoWeek(plan.startedAt, plan.weeks, now), plan.weeks) ? 1 : 0;
+  const deload = plan && isDeloadWeek(await planWeek(plan, now), plan.weeks) ? 1 : 0;
   const id = uid();
   await db.sessions.add({ id, planDayId: day?.id, name: day?.name ?? 'Treino livre', startedAt: now, exerciseOrder: slots.map(s => s.exerciseId), deload });
   return id;
 }
 
 export async function logSet(p: { sessionId: string; exerciseId: string; kind: SetKind; kg: number; reps: number; rir: number | null }): Promise<SetEntry> {
-  return db.transaction('rw', db.sets, async () => {
+  return db.transaction('rw', db.sets, db.bodyweights, async () => {
     const n = await db.sets.where('[sessionId+exerciseId]').equals([p.sessionId, p.exerciseId]).count();
-    const entry: SetEntry = { id: uid(), setIndex: n, doneAt: Date.now(), ...p };
+    const doneAt = Date.now();
+    // Exercícios de peso corporal: guarda o peso corporal em vigor (kg passa a ser o lastro).
+    const bw = usesBodyweight(p.exerciseId) ? (await db.bodyweights.where('date').belowOrEqual(doneAt).last())?.kg : undefined;
+    const entry: SetEntry = { id: uid(), setIndex: n, doneAt, ...p, ...(bw ? { bodyKg: bw } : {}) };
     await db.sets.add(entry);
     return entry;
   });
@@ -119,4 +131,23 @@ export async function recentSessionSets(exerciseId: string, beforeSessionId?: st
     if (out.length >= n) break;
   }
   return out;
+}
+
+/** Último peso corporal registado. */
+export async function currentBodyweight(): Promise<number | undefined> {
+  return (await db.bodyweights.orderBy('date').last())?.kg;
+}
+
+/**
+ * Regista o peso corporal (um registo por dia: o do mesmo dia é substituído). Não altera séries passadas:
+ * cada série guarda o peso em vigor quando foi feita.
+ */
+export async function setBodyweight(kg: number, at = Date.now()): Promise<void> {
+  if (!validBodyweight(kg)) throw new Error('Peso corporal fora do intervalo (30–250 kg).');
+  const d = new Date(at); d.setHours(0, 0, 0, 0);
+  const from = d.getTime(), to = from + 86_400_000;
+  await db.transaction('rw', db.bodyweights, async () => {
+    await db.bodyweights.where('date').between(from, to, true, false).delete();
+    await db.bodyweights.add({ id: uid(), date: at, kg: Math.round(kg * 10) / 10 });
+  });
 }

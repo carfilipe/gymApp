@@ -1,7 +1,8 @@
 import Dexie from 'dexie';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { db, EXAMPLE_PLAN_NAME, exportBackup, ForjaDB, importBackup, setsToCsv, validateBackup } from './db';
-import { deleteSet, finishSession, lastSetsFor, logSet, nextDay, openSession, recentSessionSets, restoreSet, startSession, deleteSession } from './actions';
+import { db, EXAMPLE_PLAN_NAME, exportBackup, ForjaDB, importBackup, migrateBackup, setsToCsv, validateBackup } from './db';
+import type { Backup } from './types';
+import { currentBodyweight, deleteSet, finishSession, lastSetsFor, logSet, setBodyweight, nextDay, openSession, recentSessionSets, restoreSet, startSession, deleteSession } from './actions';
 import { getSnapshot, listSnapshots, MAX_SNAPSHOTS, snapshotDb } from './snapshots';
 import { SCHEMA_VERSION } from './db';
 import { activatePlan, addDay, addSlot, createPlan, createPlanFromTemplate, deleteDay, deletePlan, duplicateDay, duplicatePlan, moveItem } from './planActions';
@@ -311,13 +312,131 @@ describe('base da progressão', () => {
   });
   it('sessão iniciada na semana de deload fica marcada', async () => {
     const pid = await createPlan({ name: 'D', weeks: 4, days: ['A'] });
-    await db.plans.update(pid, { startedAt: Date.now() - 21 * 86_400_000 });
+    const W = 7 * 86_400_000;
+    await db.plans.update(pid, { startedAt: Date.now() - 5 * W });
     const day = (await db.planDays.where('planId').equals(pid).first())!;
+    // Treinou em 3 semanas (com 2 semanas de férias pelo meio): o mesociclo vai na 4.ª = deload.
+    // Pelo calendário seriam 6 semanas → semana 2, e o deload tinha sido "saltado".
+    for (const k of [5, 3, 1]) {
+      const t = Date.now() - k * W;
+      await db.sessions.add({ id: `old${k}`, planDayId: day.id, name: 'A', startedAt: t, endedAt: t + 3_600_000, exerciseOrder: [] });
+    }
     const sid = await startSession(day);
     expect((await db.sessions.get(sid))!.deload).toBe(1);
     await finishSession(sid);
     await db.plans.update(pid, { startedAt: Date.now() });
     const s2 = await startSession(day);
     expect((await db.sessions.get(s2))!.deload).toBe(0);
+  });
+});
+
+describe('migração v2 → v3 (peso corporal)', () => {
+  it('abre uma BD v2 com dados sem perder nada e cria a tabela de pesos', async () => {
+    const d = new Dexie('mig-c');
+    d.version(1).stores({
+      exercises: 'id, name, muscle, archived', plans: 'id, active', planDays: 'id, planId, [planId+order]',
+      planSlots: 'id, dayId, exerciseId, [dayId+order]', sessions: 'id, startedAt, endedAt, planDayId',
+      sets: 'id, sessionId, exerciseId, doneAt, [exerciseId+doneAt], [sessionId+exerciseId]'
+    });
+    d.version(2).stores({ media: 'id, exerciseId' });
+    await d.table('plans').add({ id: 'p', name: 'Meu', active: 1, weeks: 5, startedAt: 0 });
+    await d.table('sessions').add({ id: 's', name: 'A', startedAt: 1, endedAt: 2, exerciseOrder: ['elevacoes'] });
+    await d.table('sets').add({ id: 'x', sessionId: 's', exerciseId: 'elevacoes', setIndex: 0, kind: 'work', kg: 10, reps: 8, rir: 2, doneAt: 1 });
+    d.close();
+    const n = new ForjaDB('mig-c'); await n.open();
+    expect(n.verno).toBe(3);
+    expect(await n.plans.count()).toBe(1);
+    const set = (await n.sets.get('x'))!;
+    expect(set.kg).toBe(10);
+    expect(set.bodyKg).toBeUndefined();
+    expect(await n.bodyweights.count()).toBe(0);
+    n.close(); await Dexie.delete('mig-c');
+  });
+});
+
+describe('peso corporal', () => {
+  it('a série de um exercício de peso corporal guarda o peso em vigor; as outras não', async () => {
+    await setBodyweight(80, Date.now() - 1000);
+    const s = await startSession();
+    const a = await logSet({ sessionId: s, exerciseId: 'elevacoes', kind: 'work', kg: 10, reps: 6, rir: 1 });
+    const b = await logSet({ sessionId: s, exerciseId: 'supino-barra', kind: 'work', kg: 80, reps: 6, rir: 1 });
+    expect(a.bodyKg).toBe(80);
+    expect(b.bodyKg).toBeUndefined();
+    // mudar o peso depois não reescreve o histórico
+    await setBodyweight(78);
+    expect((await db.sets.get(a.id))!.bodyKg).toBe(80);
+  });
+  it('um registo por dia: o do mesmo dia é substituído; valores absurdos são recusados', async () => {
+    await setBodyweight(80);
+    await setBodyweight(79.5);
+    expect(await db.bodyweights.count()).toBe(1);
+    expect(await currentBodyweight()).toBe(79.5);
+    await expect(setBodyweight(7.95)).rejects.toThrow();
+  });
+  it('sem peso registado, a série fica só com o lastro', async () => {
+    const s = await startSession();
+    const a = await logSet({ sessionId: s, exerciseId: 'dips', kind: 'work', kg: 0, reps: 10, rir: 2 });
+    expect(a.bodyKg).toBeUndefined();
+  });
+  it('o backup leva os pesos e o bodyKg das séries', async () => {
+    await setBodyweight(80, Date.now() - 1000);
+    const s = await startSession();
+    await logSet({ sessionId: s, exerciseId: 'elevacoes', kind: 'work', kg: 5, reps: 6, rir: 1 });
+    const b = JSON.parse(JSON.stringify(await exportBackup()));
+    expect(b.schema).toBe(3);
+    await importBackup(b);
+    expect(await db.bodyweights.count()).toBe(1);
+    expect((await db.sets.toArray())[0].bodyKg).toBe(80);
+  });
+});
+
+describe('backup: integridade e versões antigas', () => {
+  const base = async (): Promise<Backup> => {
+    await mkPlan();
+    const s = await startSession();
+    await logSet({ sessionId: s, exerciseId: 'supino-barra', kind: 'work', kg: 80, reps: 5, rir: 2 });
+    await finishSession(s);
+    return JSON.parse(JSON.stringify(await exportBackup()));
+  };
+  it('recusa séries sem treino, exercícios inexistentes e dias/slots órfãos', async () => {
+    const b = await base();
+    const set = b.sets[0];
+    expect(() => validateBackup({ ...b, sets: [{ ...set, sessionId: 'nao-existe' }] })).toThrow(/sem treino/);
+    expect(() => validateBackup({ ...b, sets: [{ ...set, exerciseId: 'nao-existe' }] })).toThrow(/não existe/);
+    expect(() => validateBackup({ ...b, planDays: [{ ...b.planDays[0], planId: 'x' }] })).toThrow(/sem plano/);
+    expect(() => validateBackup({ ...b, sessions: [...b.sessions, b.sessions[0]] })).toThrow(/duplicados/);
+    expect(() => validateBackup({ ...b, sessions: [{ ...b.sessions[0], startedAt: 'ontem' as unknown as number }] })).toThrow(/treinos inválidos/);
+    expect(() => validateBackup({ ...b, bodyweights: [{ id: 'w', date: 0, kg: -1 }] })).toThrow(/pesos/);
+    expect(() => validateBackup(b)).not.toThrow();
+  });
+  it('um backup inválido não toca nos dados nem cria cópia', async () => {
+    const b = await base();
+    const before = await db.sets.count();
+    await expect(importBackup({ ...b, sets: [{ ...b.sets[0], sessionId: 'x' }] })).rejects.toThrow();
+    expect(await db.sets.count()).toBe(before);
+    expect(await listSnapshots()).toHaveLength(0);
+  });
+  it('backup v2 (sem pesos) importa e fica no esquema atual', async () => {
+    const b = await base();
+    const { bodyweights: _drop, ...v2 } = { ...b, schema: 2 };
+    void _drop;
+    await importBackup(v2);
+    expect(await db.sets.count()).toBe(1);
+    expect(await db.bodyweights.count()).toBe(0);
+    expect(migrateBackup(v2 as Backup).schema).toBe(3);
+  });
+  it('backup v1 passa pela mesma regra da migração: o plano de exemplo nunca usado sai', async () => {
+    const b = await base();
+    const v1: Backup = { ...b, schema: 1,
+      plans: [...b.plans, { id: 'ex', name: EXAMPLE_PLAN_NAME, active: 0, weeks: 5, startedAt: 0 }],
+      planDays: [...b.planDays, { id: 'exd', planId: 'ex', order: 0, name: 'Push A' }],
+      planSlots: [...b.planSlots, { id: 'exs', dayId: 'exd', exerciseId: 'supino-barra', order: 0, sets: 3, repMin: 6, repMax: 10, rirTarget: 2, restSec: 120 }] };
+    const m = migrateBackup(v1);
+    expect(m.plans.some(p => p.id === 'ex')).toBe(false);
+    expect(m.planSlots.some(s => s.id === 'exs')).toBe(false);
+    expect(m.plans.length).toBe(b.plans.length);
+    // usado → fica
+    const used = migrateBackup({ ...v1, sessions: [...v1.sessions, { id: 'u', planDayId: 'exd', name: 'Push A', startedAt: 1, endedAt: 2, exerciseOrder: [] }] });
+    expect(used.plans.some(p => p.id === 'ex')).toBe(true);
   });
 });

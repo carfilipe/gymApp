@@ -14,4 +14,6 @@ PWA pessoal de registo de treino para iPhone. Utilizador experiente no ginásio;
 - Não criar planos de exemplo: o utilizador cria os seus (à mão ou com o gerador).
 - Gerador (`src/domain/generator.ts`): slots por padrão de movimento com candidatos por ordem de preferência; ids têm de existir na biblioteca (teste garante). Mudanças à lógica → manter os testes de volume equilibrado e tempo por sessão.
 - Animações (`src/domain/motion.ts`): posturas por ângulos (cinemática direta + inversa para mãos/pés fixos). Exercício novo na biblioteca → mapear em `BY_EXERCISE` (o teste falha se faltar). Rever visualmente com uma galeria antes de mudar posturas.
+- Peso corporal (`src/domain/bodyweight.ts`): nos exercícios de `BODY_FACTOR`, `SetEntry.kg` é o lastro e `bodyKg` o peso do dia. Estatísticas, recordes e e1RM usam sempre `effKg`/`withBody`, nunca `kg` direto.
+- Volume por músculo é fracionado (1 principal + 0,5 secundários, `setsPerMuscle`). Semanas: usar `weeksBefore`, nunca `± 7 × DAY` (mudança de hora).
 - Antes de commit: `npm test && npm run build && npm run e2e`.

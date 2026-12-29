@@ -297,3 +297,44 @@ test('aquecimento sugerido regista com um toque e troca sugere o mesmo padrão',
   await expect(dlg.getByLabel('Do mesmo padrão').getByRole('button').first()).toContainText('Supino plano com halteres');
   done();
 });
+
+test('peso corporal: registo em Definições, lastro no treino e volume fracionado na Evolução', async ({ page }) => {
+  const done = watchErrors(page);
+  await open(page);
+  await page.goto('./#/definicoes');
+  const bw = page.getByRole('region', { name: 'Peso corporal' });
+  await bw.getByLabel('Peso corporal em kg').fill('80');
+  await bw.getByRole('button', { name: 'Guardar' }).click();
+  await expect(bw).toContainText('Atual: 80 kg');
+  await createPlan(page, ['Supino plano com barra']);
+  // elevações (nome tem parênteses: escolher à mão)
+  await page.getByRole('region', { name: 'Push' }).getByRole('button', { name: 'Adicionar exercício' }).click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Procurar exercício').fill('pull-ups');
+  await dlg.getByRole('button', { name: /^Elevações \(pull-ups\)/ }).first().click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await tab(page, 'Hoje').click();
+  await page.getByRole('button', { name: /Começar Push/ }).click();
+  await expect(page.getByText(/Primeira vez/)).toBeVisible();
+  // supino: 1 série → peito 1, tríceps 0,5
+  await setStepper(page, 'Carga em kg', '80');
+  await setStepper(page, 'Repetições', '6');
+  await page.getByRole('button', { name: /^Registar/ }).click();
+  await expect(page.getByRole('button', { name: 'Editar série 1' })).toBeVisible();
+  await page.getByRole('button', { name: 'Exercício seguinte' }).click();
+  await expect(page.getByLabel('Lastro em kg', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Primeira vez/)).toBeVisible();
+  await setStepper(page, 'Lastro em kg', '10');
+  await setStepper(page, 'Repetições', '5');
+  await expect(page.getByLabel('Peso corporal', { exact: true })).toContainText('90 kg efetivos');
+  await page.getByRole('button', { name: /^Registar/ }).click();
+  await expect(page.getByRole('button', { name: 'Editar série 1' })).toBeVisible();
+  await page.goto('./#/evolucao');
+  await expect(page.getByRole('button', { name: 'Tríceps: 0,5 séries esta semana, 0 na passada' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Bíceps: 0,5 séries esta semana, 0 na passada' })).toBeVisible();
+  await page.getByRole('button', { name: /^Bíceps:/ }).click();
+  await expect(page.getByRole('region', { name: 'Volume semanal' })).toContainText('Séries de bíceps por semana');
+  // o exercício por defeito é o último feito (elevações): carga máxima inclui o peso corporal
+  await expect(page.getByText('Carga máx.').locator('..')).toContainText('90');
+  done();
+});

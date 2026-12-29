@@ -9,7 +9,7 @@ import { Sheet } from '../components/Sheet';
 import { Stepper } from '../components/Stepper';
 import { toast } from '../components/Toast';
 import { db } from '../db/db';
-import { daySlots, deleteSet, finishSession, logSet, recentSessionSets, restoreSet, updateSet } from '../db/actions';
+import { currentBodyweight, daySlots, deleteSet, planWeek, finishSession, logSet, recentSessionSets, restoreSet, updateSet } from '../db/actions';
 import type { PlanSlot, SetEntry, SetKind } from '../db/types';
 import { infoFor } from '../domain/exerciseInfo';
 import { fmtClock, fmtDate, fmtNum } from '../domain/format';
@@ -19,7 +19,8 @@ import { alternativesFor } from '../domain/generator';
 import { warmupRamp } from '../domain/warmup';
 import { exerciseUi } from '../domain/workout';
 import { useKeyboardInset } from '../lib/useKeyboardInset';
-import { mesoWeek, volume, workSets } from '../domain/stats';
+import { volume, workSets } from '../domain/stats';
+import { bodyFactor, effKg, usesBodyweight, withBody } from '../domain/bodyweight';
 import { go, seg } from '../router';
 
 const FREE_SLOT: Omit<PlanSlot, 'id' | 'dayId' | 'exerciseId' | 'order'> = { sets: 3, repMin: 8, repMax: 12, rirTarget: 2, restSec: 120 };
@@ -33,12 +34,15 @@ export function Workout({ sessionId }: { sessionId: string }) {
     const day = session?.planDayId ? await db.planDays.get(session.planDayId) : undefined;
     const plan = day ? await db.plans.get(day.planId) : undefined;
     const slots = session?.planDayId ? await daySlots(session.planDayId) : [];
-    return { slots, plan };
+    const week = plan ? await planWeek(plan) : 0;
+    return { slots, plan, week };
   }, [session?.planDayId]);
   const slots = ctx?.slots ?? [];
   const exercises = useLiveQuery(async () => new Map((await db.exercises.toArray()).map(e => [e.id, e])), []);
+  // null = sem registo; undefined = a carregar
+  const bodyKg = useLiveQuery(async () => (await currentBodyweight()) ?? null, []);
 
-  const week = ctx?.plan ? mesoWeek(ctx.plan.startedAt, ctx.plan.weeks, Date.now()) : 0;
+  const week = ctx?.week ?? 0;
   // O deload fica fixado na sessão ao iniciar; sessões antigas (sem o campo) usam a semana atual.
   const deload = session?.deload != null ? session.deload === 1 : ctx?.plan ? isDeloadWeek(week, ctx.plan.weeks) : false;
 
@@ -46,6 +50,7 @@ export function Workout({ sessionId }: { sessionId: string }) {
   const order = session?.exerciseOrder ?? [];
   const exId = order[Math.min(idx, Math.max(0, order.length - 1))];
   const ex = exId ? exercises?.get(exId) : undefined;
+  const bodyEx = !!ex && usesBodyweight(ex.id);
   const baseSlot = slots.find(s => s.exerciseId === exId) ?? { ...FREE_SLOT };
   const slot = deload ? { ...baseSlot, sets: deloadSets(baseSlot.sets), rirTarget: Math.max(baseSlot.rirTarget, 3) } : baseSlot;
 
@@ -53,7 +58,8 @@ export function Workout({ sessionId }: { sessionId: string }) {
     if (!exId) return { exId, last: [] as SetEntry[], previous: [] as SetEntry[], prevBest: 0, prevSets: [] as SetEntry[] };
     const [recent, all] = await Promise.all([recentSessionSets(exId, sessionId, 2), db.sets.where('exerciseId').equals(exId).toArray()]);
     const prevSets = workSets(all.filter(s => s.sessionId !== sessionId));
-    const prevBest = Math.max(0, ...prevSets.filter(e1rmReliable).map(s => e1rm(s.kg, s.reps, s.rir)));
+    // Recordes pela carga efetiva (em peso corporal: lastro + fração do peso corporal guardado na série).
+    const prevBest = Math.max(0, ...prevSets.map(withBody).filter(e1rmReliable).map(s => e1rm(s.kg, s.reps, s.rir)));
     return { exId, last: recent[0] ?? [], previous: recent[1] ?? [], prevBest, prevSets };
   }, [exId, sessionId]);
   const histReady = hist !== undefined && hist.exId === exId;
@@ -151,15 +157,17 @@ export function Workout({ sessionId }: { sessionId: string }) {
     if ((topBefore > 0 && kg > Math.max(topBefore * 1.5, topBefore + 20)) || kg > 500 || reps > 50) {
       if (!confirm(`Confirmas ${kgTxt(kg)} kg × ${reps}? É muito acima do teu histórico.`)) return;
     }
-    const sessionBest = Math.max(0, ...work.filter(e1rmReliable).map(s => e1rm(s.kg, s.reps, s.rir)));
+    const sessionBest = Math.max(0, ...work.map(withBody).filter(e1rmReliable).map(s => e1rm(s.kg, s.reps, s.rir)));
     const entry = await logSet({ sessionId, exerciseId: ex.id, kind, kg, reps, rir: kind === 'warmup' ? null : rir });
     if (kind === 'work') {
-      const e1rmPr = prevBest > 0 && isRecord(entry, Math.max(prevBest, sessionBest));
-      const repPr = !e1rmPr && isRepRecord(entry, [...prevSets, ...work]);
+      const eff = withBody(entry);
+      const e1rmPr = prevBest > 0 && isRecord(eff, Math.max(prevBest, sessionBest));
+      const repPr = !e1rmPr && isRepRecord(eff, [...prevSets, ...work].map(withBody));
       if (e1rmPr || repPr) {
         setPrIds(p => new Set(p).add(entry.id));
-        toast(e1rmPr ? `Novo recorde em ${ex.name}: e1RM ${fmtNum(e1rm(kg, reps, rir), 1)} kg`
-          : `Recorde em ${ex.name}: ${kgTxt(kg)} kg × ${reps} (nunca tinhas feito tanto com ${reps}+ reps)`);
+        const bwTxt = entry.bodyKg ? ' (com peso corporal)' : '';
+        toast(e1rmPr ? `Novo recorde em ${ex.name}: e1RM ${fmtNum(e1rm(eff.kg, reps, rir), 1)} kg${bwTxt}`
+          : `Recorde em ${ex.name}: ${kgTxt(eff.kg)} kg${bwTxt} × ${reps} (nunca tinhas feito tanto com ${reps}+ reps)`);
         navigator.vibrate?.(60);
       }
     }
@@ -305,6 +313,12 @@ export function Workout({ sessionId }: { sessionId: string }) {
               <span className="muted small"><Icon name="calc" size={14} /> Por lado (barra 20 kg): <span className="text-2">{plates.perSide.map(p => kgTxt(p)).join(' + ') || '—'}</span>
                 {Math.abs(plates.remainder) > 0.01 && <span style={{ color: 'var(--warn)' }}> · faltam {kgTxt(plates.remainder)} kg</span>}</span>
             )}
+            {bodyEx && bodyKg !== undefined && (
+              <span className="muted small" aria-label="Peso corporal">{bodyKg
+                ? <>Peso corporal {kgTxt(bodyKg)} kg{bodyFactor(ex.id) < 1 ? ` × ${Math.round(bodyFactor(ex.id) * 100)} %` : ''} + lastro = <span className="text-2">{kgTxt(effKg({ exerciseId: ex.id, kg, bodyKg }))} kg efetivos</span> (conta nos recordes e no volume)</>
+                : 'Sem peso corporal registado: recordes e volume contam só o lastro.'}</span>
+            )}
+            {bodyEx && bodyKg === null && <button className="btn link" style={{ alignSelf: 'flex-start' }} onClick={() => go('definicoes')}>Registar peso corporal ›</button>}
             {nextId && <span className="text-2 small"><span className="label">A seguir · </span>{exercises.get(nextId)?.name}</span>}
           </>
         )}
@@ -314,7 +328,7 @@ export function Workout({ sessionId }: { sessionId: string }) {
         {ex && (
           <>
             <div className="grid2">
-              <Stepper label="Carga em kg" value={kg} onChange={setKg} step={ex.increment || 1} unit="kg" />
+              <Stepper label={bodyEx ? 'Lastro em kg' : 'Carga em kg'} value={kg} onChange={setKg} step={ex.increment || 1} unit="kg" />
               <Stepper label="Repetições" value={reps} onChange={v => setReps(Math.round(v))} step={1} unit="reps" decimals={0} />
             </div>
             <div className="seg" role="group" aria-label="Repetições em reserva">
