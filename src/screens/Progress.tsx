@@ -5,16 +5,17 @@ import { LineChart } from '../components/LineChart';
 import { db } from '../db/db';
 import type { Muscle } from '../db/types';
 import { fmtDate, fmtNum } from '../domain/format';
-import { DAY, e1rmSeries, records, sessionsPerWeek, setsPerMuscle, weekStart } from '../domain/stats';
+import { e1rmSeries, records, sessionsPerWeek, setsPerMuscle, weekStart, weeklyMuscleSets, weeksBefore } from '../domain/stats';
 import { go } from '../router';
 
 const fmtKg = (n: number) => fmtNum(n, 2);
 
 export function Progress({ exerciseId }: { exerciseId?: string }) {
   const [pick, setPick] = useState(false);
+  const [muscle, setMuscle] = useState<Muscle | null>(null);
   const data = useLiveQuery(async () => {
     const exercises = await db.exercises.toArray();
-    const since = weekStart(Date.now()) - 7 * 7 * DAY;
+    const since = weeksBefore(Date.now(), 7);
     const [recentSets, sessions] = await Promise.all([
       db.sets.where('doneAt').aboveOrEqual(since).toArray(),
       db.sessions.where('startedAt').aboveOrEqual(since).toArray()
@@ -32,12 +33,16 @@ export function Progress({ exerciseId }: { exerciseId?: string }) {
   const series = e1rmSeries(exSets);
   const rec = records(exSets);
   const ws = weekStart(Date.now());
-  const thisWeek = setsPerMuscle(recentSets, exercises, ws, ws + 7 * DAY);
-  const lastWeek = setsPerMuscle(recentSets, exercises, ws - 7 * DAY, ws);
+  const thisWeek = setsPerMuscle(recentSets, exercises, ws, weeksBefore(ws, -1));
+  const lastWeek = setsPerMuscle(recentSets, exercises, weeksBefore(ws, 1), ws);
   const muscles = [...new Set<Muscle>([...thisWeek.keys(), ...lastWeek.keys()])].sort((a, b) => (thisWeek.get(b) ?? 0) - (thisWeek.get(a) ?? 0));
   const weeks = sessionsPerWeek(sessions, Date.now(), 8);
   const maxW = Math.max(1, ...weeks.map(w => w.count));
   const maxM = Math.max(20, ...muscles.map(m => Math.max(thisWeek.get(m) ?? 0, lastWeek.get(m) ?? 0)));
+  const sel = muscle ?? muscles[0] ?? null;
+  const selWeeks = sel ? weeklyMuscleSets(recentSets, exercises, sel, Date.now(), 8) : [];
+  const maxSel = Math.max(1, ...selWeeks.map(w => w.sets));
+  const n1 = (x: number) => fmtNum(x, 1);
   const first = series[0]?.bestE1rm ?? 0, lastV = series[series.length - 1]?.bestE1rm ?? 0;
 
   return (
@@ -90,17 +95,33 @@ export function Progress({ exerciseId }: { exerciseId?: string }) {
         {muscles.map(m => {
           const a = thisWeek.get(m) ?? 0, b = lastWeek.get(m) ?? 0;
           return (
-            <div key={m} className="col" style={{ gap: 4 }}>
-              <div className="row between" style={{ fontSize: 14 }}><span>{m}</span><span className="text-2">{a} <span className="muted">/ {b}</span></span></div>
-              <div style={{ position: 'relative', height: 8, borderRadius: 4, background: 'var(--surface-2)' }}>
-                <div style={{ width: `${(a / maxM) * 100}%`, height: '100%', borderRadius: 4, background: 'var(--accent)' }} />
-                <div style={{ position: 'absolute', top: -2, bottom: -2, left: `calc(${(b / maxM) * 100}% - 1px)`, width: 2, background: 'var(--text-2)' }} />
+            <button key={m} className="col" aria-pressed={sel === m} aria-label={`${m}: ${n1(a)} séries esta semana, ${n1(b)} na passada`}
+              style={{ gap: 4, background: 'none', border: 'none', padding: '6px 0', minHeight: 44, textAlign: 'left', color: 'inherit' }} onClick={() => setMuscle(m)}>
+              <div className="row between" style={{ fontSize: 14, width: '100%' }}><span style={sel === m ? { fontWeight: 600 } : undefined}>{m}</span><span className="text-2">{n1(a)} <span className="muted">/ {n1(b)}</span></span></div>
+              <div style={{ position: 'relative', height: 8, width: '100%', borderRadius: 4, background: 'var(--surface-2)' }}>
+                <div style={{ width: `${Math.min(100, (a / maxM) * 100)}%`, height: '100%', borderRadius: 4, background: 'var(--accent)' }} />
+                <div style={{ position: 'absolute', top: -2, bottom: -2, left: `calc(${Math.min(100, (b / maxM) * 100)}% - 1px)`, width: 2, background: 'var(--text-2)' }} />
               </div>
-            </div>
+            </button>
           );
         })}
-        <span className="muted" style={{ fontSize: 12 }}>Conta séries de trabalho (sem aquecimentos), pelo músculo principal do exercício. Referência típica para hipertrofia: ~10–20 séries/músculo/semana.</span>
+        <span className="muted" style={{ fontSize: 12 }}>Séries de trabalho (sem aquecimentos) em volume fracionado: 1 no músculo principal e 0,5 nos secundários (ex.: supino conta 0,5 para tríceps e ombros). Referência típica para hipertrofia: ~10–20 séries/músculo/semana. Toca num músculo para ver as últimas 8 semanas.</span>
       </section>
+
+      {sel && (
+        <section className="card" aria-label="Volume semanal">
+          <span className="label">Séries de {sel.toLowerCase()} por semana · últimas 8</span>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, minmax(0, 1fr))', gap: 6, alignItems: 'end', height: 96 }}>
+            {selWeeks.map(w => (
+              <div key={w.week} className="col" style={{ gap: 4, alignItems: 'center', justifyContent: 'flex-end', height: '100%' }} title={`${n1(w.sets)} séries`}>
+                <span style={{ fontSize: 11 }} className="text-2">{w.sets ? n1(w.sets) : ''}</span>
+                <div style={{ width: '100%', height: `${(w.sets / maxSel) * 64}px`, minHeight: w.sets ? 4 : 2, borderRadius: '4px 4px 0 0', background: w.sets ? 'var(--accent)' : 'var(--line)' }} />
+              </div>
+            ))}
+          </div>
+          <div className="row between muted" style={{ fontSize: 11 }}><span>{fmtDate(selWeeks[0].week)}</span><span>esta semana</span></div>
+        </section>
+      )}
 
       <section className="card">
         <span className="label">Treinos por semana · últimas 8</span>

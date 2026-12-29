@@ -1,6 +1,5 @@
 import type { Equipment, Muscle } from '../db/types';
-import { EXERCISE_INFO } from './exerciseInfo';
-import { EXTRA_INFO } from './libraryExtra';
+import { secondaryOf as secondaryOfEx } from './stats';
 
 /**
  * Gerador de planos à medida. Lógica pura: recebe as respostas ao questionário e a
@@ -322,7 +321,7 @@ export function generatePlan(a: Answers, library: LibEx[], seed = 0): GeneratedP
   // músculos pequenos (que também recebem trabalho indireto dos compostos).
   // Trabalho indireto (0,5 por série em que o músculo é secundário): os braços já recebem parte do
   // estímulo nos presses e remadas, por isso perdem séries diretas antes do peito/costas.
-  const secondaryOf = (id: string): Muscle[] => (EXERCISE_INFO[id] ?? EXTRA_INFO[id])?.secondary ?? [];
+  const secondaryOf = (id: string): Muscle[] => secondaryOfEx({ id });
   // Só nos braços: o deltoide lateral/posterior quase não trabalha nos presses e remadas.
   const indirect = (m: Muscle) => m !== 'Bíceps' && m !== 'Tríceps' ? 0 : built.reduce((t, d) => t + d.slots.reduce((u, s) => u + (secondaryOf(s.exerciseId).includes(m) ? s.sets / 2 : 0), 0), 0);
   const ratio = (m: Muscle) => (((weekVol.get(m) ?? 0) + indirect(m)) / weeklyTarget(m, a, prio)) * (prio.has(m) ? 0.7 : MAJOR.has(m) ? 0.8 : 1);

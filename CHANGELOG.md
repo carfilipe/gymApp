@@ -2,6 +2,18 @@
 
 Formato: versão · data · o que muda para quem usa a app. Versões seguem `package.json` (visível em Definições).
 
+## 0.6.0 · 2026-12-29 — Peso corporal, volume fracionado e mesociclo por semanas treinadas
+
+- **Peso corporal.** Novo cartão em Definições para registares o teu peso (um registo por dia). Em elevações, elevações supinadas, dips, dips no banco, flexões e remada invertida passas a registar só o **lastro**: a app soma a parte do teu peso que levantas (100 % nas elevações e dips, ~65 % nas flexões, ~60 % na remada invertida, ~70 % nos dips no banco) para e1RM, recordes, carga máxima e volume. Antes estes exercícios ficavam a zero. Cada série guarda o peso desse dia, por isso mudar o peso não altera o histórico. As séries antigas continuam a contar só o que registaste.
+- **Volume fracionado na Evolução:** 1 série no músculo principal e 0,5 em cada secundário (ex.: supino conta 0,5 para tríceps e ombros). Os braços deixam de parecer subtreinados.
+- **Gráfico de volume semanal:** toca num músculo em "Séries por músculo" para ver as últimas 8 semanas.
+- **O mesociclo conta semanas com treino, não semanas do calendário.** Uma semana de férias já não faz avançar o bloco nem salta o deload.
+- **Lembrete de backup honesto:** no iPhone a folha de partilha não diz se o ficheiro foi mesmo guardado; o lembrete só fica satisfeito quando tocas em "Sim, guardei".
+- **Restaurar backup mais seguro:** o ficheiro é recusado se tiver séries sem treino, exercícios inexistentes, dias ou exercícios de plano órfãos ou ids duplicados (antes entrava e deixava dados órfãos). Backups de versões antigas passam pelos mesmos passos que as migrações da base de dados.
+- CSV exportado ganha a coluna `peso_corporal`.
+- Corrigido: em semanas antes da mudança de hora, "Treinos por semana" podia contar a semana errada.
+- Base de dados v3 (tabela de pesos corporais; os dados existentes não mudam). Testes de migração v2 → v3 e de backups v1/v2; os testes unitários correm no fuso de Lisboa para apanhar erros da mudança de hora.
+
 ## 0.5.1 · 2026-12-28 — Séries do treino e gerador mais fiável
 
 - **Corrigido: depois de fazer as séries prescritas (ex.: 3 × 10–15) já não aparece uma 4.ª linha por preencher.** Fica "✓ 3 de 3 séries feitas" e o botão principal passa a Seguinte/Terminar. "Série extra" continua disponível e mostra "(+1 extra)".

@@ -5,11 +5,11 @@ import { Ring } from '../components/Ring';
 import { Sheet } from '../components/Sheet';
 import { unlockAudio } from '../components/RestTimer';
 import { db } from '../db/db';
-import { activePlan, daySlots, nextDay, openSession, planDays, startSession } from '../db/actions';
+import { activePlan, daySlots, nextDay, openSession, planDays, planWeek, startSession } from '../db/actions';
 import type { PlanDay } from '../db/types';
 import { fmtDate, fmtDateLong, fmtNum } from '../domain/format';
 import { isDeloadWeek } from '../domain/progression';
-import { DAY, mesoWeek, volume, weekStart, workSets } from '../domain/stats';
+import { DAY, volume, weekStart, workSets } from '../domain/stats';
 import { go, seg } from '../router';
 
 /** Semanas consecutivas (até à atual) com pelo menos um treino concluído. */
@@ -33,16 +33,16 @@ export function Today() {
     const done = await db.sessions.where('startedAt').aboveOrEqual(ws - 52 * 7 * DAY).filter(s => !!s.endedAt).toArray();
     const last = await db.sessions.orderBy('startedAt').reverse().filter(s => !!s.endedAt).first();
     const lastSets = last ? await db.sets.where('sessionId').equals(last.id).toArray() : [];
-    return { open, plan, next, days, slots, exercises, weekSets, done, last, lastSets };
+    const week = plan ? await planWeek(plan) : 0;
+    return { open, plan, next, days, slots, exercises, weekSets, done, last, lastSets, week };
   }, []);
 
   if (!data) return <main className="screen with-tabs" />;
-  const { open, plan, next, days, slots, exercises, weekSets, done, last, lastSets } = data;
+  const { open, plan, next, days, slots, exercises, weekSets, done, last, lastSets, week } = data;
   const ws = weekStart(Date.now());
   const weekCount = done.filter(s => s.startedAt >= ws).length;
   const target = Math.max(1, days.length || 3);
   const streak = streakWeeks(done.map(s => s.startedAt), Date.now());
-  const week = plan ? mesoWeek(plan.startedAt, plan.weeks, Date.now()) : 0;
   const deload = plan ? isDeloadWeek(week, plan.weeks) : false;
   const lastBackup = Number(localStorage.getItem('forja.lastBackup') ?? 0);
   const needBackup = done.length >= 3 && Date.now() - lastBackup > 14 * DAY;

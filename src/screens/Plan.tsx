@@ -9,7 +9,7 @@ import { activatePlan, addDay, addSlot, createPlan, deleteDay, deletePlan, dupli
 import type { Plan, PlanDay, PlanSlot } from '../db/types';
 import { fmtClock } from '../domain/format';
 import { isDeloadWeek } from '../domain/progression';
-import { mesoWeek } from '../domain/stats';
+import { planWeek } from '../db/actions';
 import { go } from '../router';
 
 export function PlanScreen() {
@@ -19,7 +19,8 @@ export function PlanScreen() {
     const days = plan ? await db.planDays.where('planId').equals(plan.id).sortBy('order') : [];
     const slots = days.length ? await db.planSlots.where('dayId').anyOf(days.map(d => d.id)).toArray() : [];
     const ex = new Map((await db.exercises.toArray()).map(e => [e.id, e]));
-    return { plans, plan, days, slots, ex };
+    const week = plan ? await planWeek(plan) : 0;
+    return { plans, plan, days, slots, ex, week };
   }, []);
   const [editSlot, setEditSlot] = useState<PlanSlot | null>(null);
   const [addTo, setAddTo] = useState<PlanDay | null>(null);
@@ -29,9 +30,8 @@ export function PlanScreen() {
   const [wizard, setWizard] = useState(false);
 
   if (!data) return <main className="screen with-tabs" />;
-  const { plans, plan, days, slots, ex } = data;
+  const { plans, plan, days, slots, ex, week } = data;
   const daySlots = (d: PlanDay) => slots.filter(s => s.dayId === d.id).sort((a, b) => a.order - b.order);
-  const week = plan ? mesoWeek(plan.startedAt, plan.weeks, Date.now()) : 0;
 
   return (
     <main className="screen with-tabs">

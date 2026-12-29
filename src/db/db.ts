@@ -1,9 +1,9 @@
 import Dexie, { type Table } from 'dexie';
-import type { Backup, Exercise, Media, Plan, PlanDay, PlanSlot, Session, SetEntry } from './types';
+import type { Backup, BodyWeight, Exercise, Media, Plan, PlanDay, PlanSlot, Session, SetEntry } from './types';
 import { saveSnapshot, snapshotDb, type SnapshotDB } from './snapshots';
 
 /** Versão atual do esquema (= a última `this.version(N)` declarada abaixo). Vai nos backups. */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 export const EXAMPLE_PLAN_NAME = 'PPL — exemplo (edita à vontade)';
 
 export class ForjaDB extends Dexie {
@@ -14,6 +14,7 @@ export class ForjaDB extends Dexie {
   sessions!: Table<Session, string>;
   sets!: Table<SetEntry, string>;
   media!: Table<Media, string>;
+  bodyweights!: Table<BodyWeight, string>;
 
   constructor(name = 'forja') {
     super(name);
@@ -40,6 +41,9 @@ export class ForjaDB extends Dexie {
       await tx.table('planDays').where('planId').equals(ex.id).delete();
       await plans.delete(ex.id);
     });
+    // v3: registos de peso corporal. As séries ganham `bodyKg` (opcional, sem índice): os dados existentes
+    // não mudam — séries antigas de peso corporal continuam a valer só o lastro registado.
+    this.version(3).stores({ bodyweights: 'id, date' }).upgrade(() => {});
   }
 }
 
@@ -51,12 +55,36 @@ export const uid = (): string =>
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
 export async function exportBackup(d: ForjaDB = db): Promise<Backup> {
-  const [exercises, plans, planDays, planSlots, sessions, sets] = await Promise.all([
+  const [exercises, plans, planDays, planSlots, sessions, sets, bodyweights] = await Promise.all([
     d.exercises.toArray(), d.plans.toArray(), d.planDays.toArray(),
-    d.planSlots.toArray(), d.sessions.toArray(), d.sets.toArray()
+    d.planSlots.toArray(), d.sessions.toArray(), d.sets.toArray(), d.bodyweights.toArray()
   ]);
   return { app: 'forja', schema: SCHEMA_VERSION, exportedAt: new Date().toISOString(),
-    exercises, plans, planDays, planSlots, sessions, sets };
+    exercises, plans, planDays, planSlots, sessions, sets, bodyweights };
+}
+
+/**
+ * Leva um backup de um esquema antigo ao esquema atual, pelos mesmos passos que as migrações da BD
+ * (um backup v1 importado tal como está saltava-as). Cada passo novo da BD → um passo aqui, com teste.
+ */
+export function migrateBackup(b: Backup): Backup {
+  let out: Backup = { ...b };
+  // v1 → v2: só acrescentou a tabela de fotos/vídeos, que não vai no backup; o plano de exemplo é removido
+  // pela mesma regra da migração (se nunca foi usado).
+  if (out.schema < 2) {
+    const ex = out.plans.find(p => p.name === EXAMPLE_PLAN_NAME);
+    if (ex) {
+      const dayIds = new Set(out.planDays.filter(d => d.planId === ex.id).map(d => d.id));
+      if (!out.sessions.some(s => s.planDayId && dayIds.has(s.planDayId))) {
+        out = { ...out, plans: out.plans.filter(p => p.id !== ex.id), planDays: out.planDays.filter(d => !dayIds.has(d.id)),
+          planSlots: out.planSlots.filter(sl => !dayIds.has(sl.dayId)) };
+      }
+    }
+    out.schema = 2;
+  }
+  // v2 → v3: registos de peso corporal (vazios).
+  if (out.schema < 3) out = { ...out, bodyweights: out.bodyweights ?? [], schema: 3 };
+  return out;
 }
 
 /** Valida a estrutura mínima de um backup antes de tocar na base de dados. */
@@ -79,6 +107,39 @@ export function validateBackup(x: unknown): asserts x is Backup {
   for (const e of b.exercises!) {
     if (typeof e.id !== 'string' || typeof e.name !== 'string') throw new Error('Backup com exercícios inválidos.');
   }
+  // Integridade referencial: um backup corrompido não pode deixar dados órfãos (séries sem treino, etc.).
+  const uniq = <T extends { id: unknown }>(xs: T[], what: string) => {
+    const seen = new Set<string>();
+    for (const x of xs) {
+      if (typeof x.id !== 'string' || !x.id) throw new Error(`Backup com ${what} inválidos.`);
+      if (seen.has(x.id)) throw new Error(`Backup com ${what} duplicados.`);
+      seen.add(x.id);
+    }
+    return seen;
+  };
+  const exIds = uniq(b.exercises!, 'exercícios');
+  const planIds = uniq(b.plans!, 'planos');
+  const dayIds = uniq(b.planDays!, 'dias de plano');
+  uniq(b.planSlots!, 'exercícios de plano');
+  const sessionIds = uniq(b.sessions!, 'treinos');
+  for (const s of b.sessions!) {
+    if (!Number.isFinite(s.startedAt) || !Array.isArray(s.exerciseOrder)) throw new Error('Backup com treinos inválidos.');
+  }
+  for (const d of b.planDays!) if (!planIds.has(d.planId)) throw new Error('Backup com dias de plano sem plano.');
+  for (const sl of b.planSlots!) {
+    if (!dayIds.has(sl.dayId) || !exIds.has(sl.exerciseId)) throw new Error('Backup com exercícios de plano sem dia ou exercício.');
+    if (![sl.sets, sl.repMin, sl.repMax].every(Number.isFinite)) throw new Error('Backup com exercícios de plano inválidos.');
+  }
+  for (const s of b.sets!) {
+    if (!sessionIds.has(s.sessionId)) throw new Error('Backup com séries sem treino.');
+    if (!exIds.has(s.exerciseId)) throw new Error('Backup com séries de um exercício que não existe.');
+    if (s.bodyKg != null && !(Number.isFinite(s.bodyKg) && s.bodyKg >= 0)) throw new Error('Backup com séries inválidas.');
+  }
+  if (b.bodyweights != null) {
+    if (!Array.isArray(b.bodyweights)) throw new Error('Backup com pesos corporais inválidos.');
+    uniq(b.bodyweights, 'pesos corporais');
+    for (const w of b.bodyweights) if (!Number.isFinite(w.date) || !Number.isFinite(w.kg) || w.kg <= 0) throw new Error('Backup com pesos corporais inválidos.');
+  }
 }
 
 /**
@@ -87,18 +148,19 @@ export function validateBackup(x: unknown): asserts x is Backup {
  */
 export async function importBackup(raw: unknown, d: ForjaDB = db, snaps: SnapshotDB = snapshotDb, reason = 'Antes de restaurar um backup'): Promise<void> {
   validateBackup(raw);
-  const b = raw;
+  const b = migrateBackup(raw);
   const current = await exportBackup(d);
   if (current.sessions.length || current.plans.length || current.sets.length) await saveSnapshot(current, reason, snaps);
-  await d.transaction('rw', [d.exercises, d.plans, d.planDays, d.planSlots, d.sessions, d.sets], async () => {
+  await d.transaction('rw', [d.exercises, d.plans, d.planDays, d.planSlots, d.sessions, d.sets, d.bodyweights], async () => {
     await Promise.all([d.exercises.clear(), d.plans.clear(), d.planDays.clear(),
-      d.planSlots.clear(), d.sessions.clear(), d.sets.clear()]);
+      d.planSlots.clear(), d.sessions.clear(), d.sets.clear(), d.bodyweights.clear()]);
     await d.exercises.bulkAdd(b.exercises);
     await d.plans.bulkAdd(b.plans);
     await d.planDays.bulkAdd(b.planDays);
     await d.planSlots.bulkAdd(b.planSlots);
     await d.sessions.bulkAdd(b.sessions);
     await d.sets.bulkAdd(b.sets);
+    await d.bodyweights.bulkAdd(b.bodyweights ?? []);
   });
 }
 
@@ -109,7 +171,9 @@ export function setsToCsv(sets: SetEntry[], sessions: Session[], exercises: Exer
   const rows = [...sets].sort((a, b) => a.doneAt - b.doneAt).map(s => [
     new Date(s.doneAt).toISOString(), sName.get(s.sessionId) ?? '', eName.get(s.exerciseId) ?? '',
     s.kind === 'warmup' ? 'aquecimento' : 'trabalho', String(s.setIndex + 1),
-    String(s.kg).replace('.', ','), String(s.reps), s.rir == null ? '' : String(s.rir)
+    String(s.kg).replace('.', ','), String(s.reps), s.rir == null ? '' : String(s.rir),
+    s.bodyKg ? String(s.bodyKg).replace('.', ',') : ''
   ].map(esc).join(';'));
-  return ['data;treino;exercicio;tipo;serie;kg;reps;rir', ...rows].join('\n');
+  // peso_corporal só nos exercícios de peso corporal (aí kg = lastro).
+  return ['data;treino;exercicio;tipo;serie;kg;reps;rir;peso_corporal', ...rows].join('\n');
 }
