@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react';
+import { useNow } from '../lib/useNow';
+import { fmtClock } from '../domain/format';
+import { toast } from './Toast';
 
 /**
  * Temporizador de descanso baseado em timestamps (não em contagem de ticks):
@@ -39,16 +42,22 @@ function beep() {
 
 export function useRest() {
   const [r, setR] = useState<Rest>(read);
-  const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const f = () => setR(read());
     listeners.add(f);
-    const id = window.setInterval(() => setNow(Date.now()), 250);
-    return () => { listeners.delete(f); clearInterval(id); };
+    return () => { listeners.delete(f); };
   }, []);
+  // Só há relógio rápido durante um descanso (e com a app visível): poupa bateria no resto do treino.
+  const now = useNow(250, !!r);
   const remaining = r ? (r.endsAt - now) / 1000 : 0;
   useEffect(() => {
-    if (r && remaining <= 0 && remaining > -5 && !beeped) { beeped = true; beep(); }
+    if (!r || remaining > 0 || beeped) return;
+    beeped = true;
+    if (remaining > -5) beep();
+    else if (remaining < -600) rest.stop(); // descanso esquecido de há muito: limpa sem avisar
+    // Acabou com a app em segundo plano ou o ecrã bloqueado: o iOS não deixa uma app web tocar nem
+    // notificar nessa situação (só com Web Push, que precisa de servidor). Explica em vez de falhar calado.
+    else toast(`O descanso acabou há ${fmtClock(-remaining)}. Com o iPhone bloqueado ou noutra app, a Forja não consegue avisar (limite do iOS).`);
   }, [r, remaining]);
-  return { active: !!r, remaining, total: r?.total ?? 0 };
+  return { active: !!r, remaining, total: r?.total ?? 0, now };
 }

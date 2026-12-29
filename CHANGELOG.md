@@ -2,6 +2,16 @@
 
 Formato: versão · data · o que muda para quem usa a app. Versões seguem `package.json` (visível em Definições).
 
+## 0.6.1 · 2026-12-29 — Polimento
+
+- **Deslizar para mudar de exercício** no treino: para a esquerda passa ao seguinte, para a direita volta ao anterior. Os botões ‹ › continuam na doca. Só contam gestos claramente horizontais, por isso o scroll vertical não é afetado.
+- **Calendário do Histórico:** tocar num dia com treino abre esse treino.
+- **Evolução sem treinos** explica o que vai aparecer, em vez de mostrar só "Escolher exercício".
+- **Fim do descanso com o iPhone bloqueado:** ao voltares à app, aparece quanto tempo passou e porque não houve aviso (o iOS não deixa uma app web tocar ou notificar em segundo plano). Um descanso esquecido há mais de 10 minutos é limpo sem aviso.
+- **Bateria:** o relógio rápido do descanso só corre durante um descanso, e os relógios do treino param quando a app está em segundo plano.
+- **Zoom permitido** (acessibilidade). Os campos continuam com letra ≥ 16 px, por isso o iPhone não faz zoom sozinho ao escrever.
+- **Gerador:** a pergunta das limitações passa a dizer que o plano **exclui** os exercícios que carregam a zona escolhida. Antes falava em "poupar", o que podia ler-se como uma recomendação clínica.
+
 ## 0.6.0 · 2026-12-29 — Peso corporal, volume fracionado e mesociclo por semanas treinadas
 
 - **Peso corporal.** Novo cartão em Definições para registares o teu peso (um registo por dia). Em elevações, elevações supinadas, dips, dips no banco, flexões e remada invertida passas a registar só o **lastro**: a app soma a parte do teu peso que levantas (100 % nas elevações e dips, ~65 % nas flexões, ~60 % na remada invertida, ~70 % nos dips no banco) para e1RM, recordes, carga máxima e volume. Antes estes exercícios ficavam a zero. Cada série guarda o peso desse dia, por isso mudar o peso não altera o histórico. As séries antigas continuam a contar só o que registaste.

@@ -212,10 +212,10 @@ body:has(.sheet-backdrop) .tabs { visibility: hidden; pointer-events: none; }
 .ring-wrap > span { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; }
 
 .cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
-.cal > span { aspect-ratio: 1; border-radius: 8px; background: var(--surface-2); display: flex; align-items: center; justify-content: center; font-size: 11px; color: var(--muted); }
-.cal > span.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
-.cal > span.today { outline: 1px solid var(--accent); }
-.cal > span.out { opacity: 0.35; }
+.cal > span, .cal > button { aspect-ratio: 1; min-width: 0; padding: 0; border: none; border-radius: 8px; background: var(--surface-2); display: flex; align-items: center; justify-content: center; font-size: 11px; color: var(--muted); }
+.cal > span.on, .cal > button.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.cal > span.today, .cal > button.today { outline: 1px solid var(--accent); }
+.cal > span.out, .cal > button.out { opacity: 0.35; }
 
 .media-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .media-grid > * { aspect-ratio: 1; width: 100%; object-fit: cover; border-radius: 12px; background: var(--surface-2); border: none; padding: 0; overflow: hidden; }

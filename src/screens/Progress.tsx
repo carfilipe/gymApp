@@ -60,7 +60,9 @@ export function Progress({ exerciseId }: { exerciseId?: string }) {
           </div>
           <span className="chip">Mudar</span>
         </button>
-        {ex && (
+        {!ex && <span className="text-2 small">Ainda não há treinos registados. Depois do primeiro treino, aqui aparece o 1RM estimado de cada exercício, os recordes e as séries por músculo. Também podes escolher já um exercício para ver o seu histórico.</span>}
+        {ex && series.length === 0 && <span className="text-2 small">Ainda sem séries de trabalho em {ex.name}. Regista um treino com este exercício para ver a evolução.</span>}
+        {ex && series.length > 0 && (
           <>
             <span className="label">1RM estimado (melhor série por sessão)</span>
             <LineChart data={series.map(p => ({ t: p.t, v: p.bestE1rm, label: `${fmtKg(p.bestSet.kg)} × ${p.bestSet.reps}${p.bestSet.rir != null ? ` @RIR ${p.bestSet.rir}` : ''}` }))} unit="kg" />
@@ -91,7 +93,7 @@ export function Progress({ exerciseId }: { exerciseId?: string }) {
 
       <section className="card">
         <div className="row between"><span className="label">Séries por músculo · esta semana</span><span className="muted" style={{ fontSize: 12 }}>traço = semana passada</span></div>
-        {muscles.length === 0 && <span className="muted">Sem séries nas últimas duas semanas.</span>}
+        {muscles.length === 0 && <span className="muted">Sem séries nas últimas duas semanas. As séries de trabalho de cada treino contam aqui por músculo.</span>}
         {muscles.map(m => {
           const a = thisWeek.get(m) ?? 0, b = lastWeek.get(m) ?? 0;
           return (

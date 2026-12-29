@@ -17,8 +17,9 @@ import { platesFor } from '../domain/plates';
 import { deloadSets, e1rm, e1rmReliable, isDeloadWeek, isRecord, isRepRecord, suggestNext } from '../domain/progression';
 import { alternativesFor } from '../domain/generator';
 import { warmupRamp } from '../domain/warmup';
-import { exerciseUi } from '../domain/workout';
+import { exerciseUi, swipeDirection } from '../domain/workout';
 import { useKeyboardInset } from '../lib/useKeyboardInset';
+import { useNow } from '../lib/useNow';
 import { volume, workSets } from '../domain/stats';
 import { bodyFactor, effKg, usesBodyweight, withBody } from '../domain/bodyweight';
 import { go, seg } from '../router';
@@ -108,9 +109,10 @@ export function Workout({ sessionId }: { sessionId: string }) {
     return () => { document.removeEventListener('visibilitychange', vis); void lock?.release().catch(() => undefined); };
   }, []);
 
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => { const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id); }, []);
   const timer = useRest();
+  const swipe = useRef<{ x: number; y: number; t: number } | null>(null);
+  // Duração do treino: 1 s quando é ela que está no ecrã (sem descanso a correr), parada em segundo plano.
+  const now = useNow(1000, !timer.active);
   // Teclado aberto num stepper: a doca sobe para o botão Registar continuar visível (iOS não encolhe o layout).
   const kb = useKeyboardInset(true);
 
@@ -201,12 +203,28 @@ export function Workout({ sessionId }: { sessionId: string }) {
     go(kept ? `historico/${seg(sessionId)}` : 'hoje', true);
   };
 
-  const elapsed = (now - session.startedAt) / 1000;
+  // durante um descanso, o relógio do descanso (250 ms) também atualiza a duração mostrada no topo
+  // Deslizar na horizontal muda de exercício (os botões ‹ › continuam na doca). Só gestos claramente
+  // horizontais e longos, para não roubar o scroll vertical; ignora gestos que começam em campos de texto.
+  const onSwipeStart = (e: React.TouchEvent) => {
+    const t = e.touches[0];
+    swipe.current = e.touches.length === 1 && !(e.target as HTMLElement).closest('input, textarea') ? { x: t.clientX, y: t.clientY, t: Date.now() } : null;
+  };
+  const onSwipeEnd = (e: React.TouchEvent) => {
+    const s0 = swipe.current; swipe.current = null;
+    if (!s0 || editing) return;
+    const t = e.changedTouches[0];
+    const dir = swipeDirection(t.clientX - s0.x, t.clientY - s0.y, Date.now() - s0.t);
+    if (dir === 'next' && idx < order.length - 1) setIdx(idx + 1);
+    if (dir === 'prev' && idx > 0) setIdx(idx - 1);
+  };
+
+  const elapsed = (Math.max(now, timer.now) - session.startedAt) / 1000;
   const allWork = workSets(sets);
 
   return (
     <>
-      <main className="screen" style={{ gap: 14, paddingBottom: 16 }}>
+      <main className="screen" style={{ gap: 14, paddingBottom: 16 }} onTouchStart={onSwipeStart} onTouchEnd={onSwipeEnd}>
         <div className="row between">
           <div className="col" style={{ gap: 2, minWidth: 0 }}>
             <span className="eyebrow ellipsis">{timer.active ? `${timer.remaining > 0 ? 'Descanso' : 'Pronto'} · ${fmtClock(elapsed)}` : session.name}</span>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { exerciseUi } from './workout';
+import { exerciseUi, swipeDirection } from './workout';
 
 const base = { workDone: 0, target: 3, editing: false, kind: 'work' as const, hasNext: true };
 
@@ -30,5 +30,17 @@ describe('ecrã de treino: estado do exercício', () => {
   it('alvo inválido (0 ou decimal) conta como pelo menos 1 série', () => {
     expect(exerciseUi({ ...base, target: 0, workDone: 1 }).done).toBe(true);
     expect(exerciseUi({ ...base, target: 2.6, workDone: 2 }).done).toBe(false);
+  });
+});
+
+describe('deslizar entre exercícios', () => {
+  it('esquerda = seguinte, direita = anterior', () => {
+    expect(swipeDirection(-120, 10, 300)).toBe('next');
+    expect(swipeDirection(120, -10, 300)).toBe('prev');
+  });
+  it('ignora gestos curtos, lentos ou diagonais (scroll)', () => {
+    expect(swipeDirection(-40, 0, 200)).toBeNull();
+    expect(swipeDirection(-120, 0, 1200)).toBeNull();
+    expect(swipeDirection(-120, 80, 300)).toBeNull();
   });
 });

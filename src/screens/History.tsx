@@ -8,7 +8,8 @@ import { e1rm } from '../domain/progression';
 import { volume, workSets } from '../domain/stats';
 import { go, seg } from '../router';
 
-function MonthCalendar({ days }: { days: Set<string> }) {
+/** Calendário do mês; os dias com treino abrem esse treino (o primeiro do dia, se houver vários). */
+function MonthCalendar({ days }: { days: Map<string, string> }) {
   const [offset, setOffset] = useState(0);
   const base = new Date(); base.setDate(1); base.setHours(0, 0, 0, 0); base.setMonth(base.getMonth() + offset);
   const first = (base.getDay() + 6) % 7;
@@ -29,10 +30,13 @@ function MonthCalendar({ days }: { days: Set<string> }) {
       </div>
       <div className="cal" aria-hidden="true">{['S', 'T', 'Q', 'Q', 'S', 'S', 'D'].map((d, i) => <span key={i} style={{ background: 'none', aspectRatio: 'auto' }}>{d}</span>)}</div>
       <div className="cal">
-        {cells.map((d, i) => (
-          <span key={i} className={`${days.has(key(d)) ? 'on' : ''}${d.getMonth() !== base.getMonth() ? ' out' : ''}${key(d) === today ? ' today' : ''}`}
-            aria-label={days.has(key(d)) ? `Treino a ${d.toLocaleDateString('pt-PT')}` : undefined}>{d.getDate()}</span>
-        ))}
+        {cells.map((d, i) => {
+          const cls = `${days.has(key(d)) ? 'on' : ''}${d.getMonth() !== base.getMonth() ? ' out' : ''}${key(d) === today ? ' today' : ''}`;
+          const sid = days.get(key(d));
+          return sid
+            ? <button key={i} className={cls} aria-label={`Abrir treino de ${d.toLocaleDateString('pt-PT')}`} onClick={() => go(`historico/${seg(sid)}`)}>{d.getDate()}</button>
+            : <span key={i} className={cls}>{d.getDate()}</span>;
+        })}
       </div>
     </section>
   );
@@ -41,8 +45,9 @@ function MonthCalendar({ days }: { days: Set<string> }) {
 export function History() {
   const [limit, setLimit] = useState(30);
   const trained = useLiveQuery(async () => {
-    const ss = await db.sessions.filter(s => !!s.endedAt).toArray();
-    return new Set(ss.map(s => { const d = new Date(s.startedAt); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; }));
+    const ss = (await db.sessions.filter(s => !!s.endedAt).toArray()).sort((a, b) => b.startedAt - a.startedAt);
+    // dia → treino (o mais cedo do dia fica, por ser o último a ser escrito)
+    return new Map(ss.map(s => { const d = new Date(s.startedAt); return [`${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`, s.id] as const; }));
   }, []);
   const data = useLiveQuery(async () => {
     const sessions = await db.sessions.orderBy('startedAt').reverse().filter(s => !!s.endedAt).limit(limit).toArray();
@@ -54,7 +59,7 @@ export function History() {
   return (
     <main className="screen with-tabs">
       <div className="col" style={{ gap: 2 }}><span className="eyebrow">Registo</span><h1 className="title">Histórico</h1></div>
-      <MonthCalendar days={trained ?? new Set()} />
+      <MonthCalendar days={trained ?? new Map()} />
       {sessions.length === 0 ? <div className="empty">Ainda não há treinos concluídos.</div> : (
       <div className="list">
         {sessions.map(s => {

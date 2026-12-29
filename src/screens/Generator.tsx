@@ -197,8 +197,8 @@ export function Generator() {
         <button className={`btn sm${a.priorities.length === 0 ? ' pressed' : ''}`} style={{ alignSelf: 'flex-start' }} onClick={() => set('priorities', [])}>Nenhuma, equilibrado</button>
       </>}
       {step === 6 && <>
-        <h1 className="title q">Tens alguma zona a poupar?</h1>
-        <span className="text-2 small">Tira os exercícios que mais carregam essa zona (ex.: joelho → sem agachamentos profundos nem afundos). Não substitui a opinião de um fisioterapeuta.</span>
+        <h1 className="title q">Queres excluir exercícios de alguma zona?</h1>
+        <span className="text-2 small">O plano exclui os exercícios que mais carregam a zona escolhida (ex.: joelho → exclui agachamentos e afundos). É um filtro de exercícios, não uma recomendação clínica: se tens uma lesão, segue o que o teu fisioterapeuta ou médico indicar.</span>
         <div className="chips">{LIMITS.map(l => <button key={l.v} className={`btn sm${a.limitations.includes(l.v) ? ' pressed' : ''}`} aria-pressed={a.limitations.includes(l.v)} onClick={() => set('limitations', toggle(a.limitations, l.v))}>{l.t}</button>)}</div>
         <button className={`btn sm${a.limitations.length === 0 ? ' pressed' : ''}`} style={{ alignSelf: 'flex-start' }} onClick={() => set('limitations', [])}>Nenhuma</button>
       </>}
