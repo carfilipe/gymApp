@@ -73,6 +73,27 @@ Formato: versão · data · o que muda para quem usa a app. Versões seguem `pac
 - **Aviso de saúde** em Definições e no gerador de planos.
 - Técnico: versões do esquema Dexie declaradas com número fixo (`version(1)`, `version(2)`); sem mudança de esquema nem migração de dados.
 
-## 0.3.1 · 2026-12
+## 0.3.1 · 2026-12-17 — Barra de separadores e folhas
 
 - Barra de separadores escondida com folhas abertas; testes a todas as folhas e ecrãs.
+
+## 0.3.0 · 2026-12-17 — Gerador de planos à medida e animações
+
+- **Gerador de planos**: questionário de 9 perguntas (objetivo, dias, tempo, experiência, equipamento, prioridades, zonas a poupar, divisão, mesociclo) → plano com volume semanal equilibrado, compostos primeiro e encaixado no tempo; pré-visualização, variações e gravação.
+- **Animações dos exercícios**: 71 padrões de movimento cobrem os 111 exercícios; músculo principal a dourado, secundários translúcidos; pausa ao tocar e respeito por "reduzir movimento".
+- Exercícios próprios podem escolher a animação.
+- **Folhas por cima da barra de separadores** (no iOS a barra tapava os botões do fundo); arrastar a pega para baixo fecha a folha; com o teclado aberto a folha sobe acima dele.
+- Correção: a lista de exercícios mostrava "Nenhum exercício encontrado" antes de carregar.
+
+## 0.2.0 · 2026-12-17 — Planos do utilizador e biblioteca de 111 exercícios
+
+- **Sem plano de exemplo**: assistente para criares o teu plano.
+- **Biblioteca de 111 exercícios** com músculos secundários, passos e erros comuns; criar, editar e arquivar.
+- **Ficha do exercício**: mapa muscular, técnica, fotos e vídeos próprios.
+- **Treino**: técnica a um toque, calculadora de discos, deteção de recordes, resumo final, deload.
+- Scroll corrigido (as listas eram cortadas); calendário no histórico; fontes incluídas na app (funciona offline).
+- Correções: o pré-preenchimento apagava os kg após o aquecimento; "Série extra" não aparecia no último exercício.
+
+## 0.1.0 · 2026-12-17 — Primeira versão
+
+- Treino ativo com registo rápido de séries, progressão dupla com RIR, plano e mesociclo editáveis, evolução (e1RM, séries por músculo), histórico e backup JSON/CSV.
