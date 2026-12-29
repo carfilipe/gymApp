@@ -10,6 +10,8 @@ test('primeira utilização: sem planos pré-criados, biblioteca grande', async 
   await expect(page.getByRole('button', { name: 'Gerar plano à medida' })).toBeVisible();
   await tab(page, 'Exercícios').click();
   await expect(page.getByText(/^Biblioteca · [1-9]\d{2,}$/)).toBeVisible();
+  await tab(page, 'Evolução').click();
+  await expect(page.getByText(/Ainda não há treinos registados/)).toBeVisible();
   done();
 });
 
@@ -85,6 +87,11 @@ test('treino completo: registar, editar, apagar, terminar e sugestão seguinte',
   await expect(page).toHaveURL(/historico\//);
   await expect(page.getByText('80 kg × 10')).toBeVisible();
   await expect(page.getByText('Aquec.')).toBeVisible();
+  // o dia do treino no calendário do Histórico abre esse treino
+  await tab(page, 'Histórico').click();
+  await page.getByRole('button', { name: /^Abrir treino de / }).click();
+  await expect(page).toHaveURL(/historico\//);
+  await expect(page.getByText('80 kg × 10')).toBeVisible();
   // 2.º treino: não sobe (série 2 ficou abaixo do topo) → procura +1 rep
   await tab(page, 'Hoje').click();
   await page.getByRole('button', { name: 'Outro dia' }).click();

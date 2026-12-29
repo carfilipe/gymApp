@@ -40,3 +40,12 @@ export function exerciseUi(i: ExerciseUiInput): ExerciseUi {
   if (done) return { done, showNextRow: false, primary: i.hasNext ? 'seguinte' : 'terminar', extra: true, nextNumber };
   return { done, showNextRow: true, primary: 'registar', extra: false, nextNumber };
 }
+
+/**
+ * Interpreta um gesto de deslizar: só conta se for claramente horizontal (|dx| ≥ 2,5 × |dy|), com pelo menos
+ * 70 px e em menos de 700 ms. Esquerda → exercício seguinte; direita → anterior.
+ */
+export function swipeDirection(dx: number, dy: number, ms: number): 'next' | 'prev' | null {
+  if (ms > 700 || Math.abs(dx) < 70 || Math.abs(dx) < 2.5 * Math.abs(dy)) return null;
+  return dx < 0 ? 'next' : 'prev';
+}
