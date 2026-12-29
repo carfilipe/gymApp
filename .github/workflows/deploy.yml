@@ -64,3 +64,24 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  # Cria as releases do GitHub em falta (tag vX.Y.Z + notas do CHANGELOG.md) depois
+  # de a versão estar publicada. Idempotente: na primeira execução regista também
+  # as versões antigas; nas seguintes só a versão nova (se houver).
+  releases:
+    if: github.ref == 'refs/heads/main'
+    needs: deploy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout com histórico completo (repositório SHA-256)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git clone --branch main "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+          git checkout --detach "$GITHUB_SHA"
+      - name: Criar releases em falta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/sync-releases.mjs
