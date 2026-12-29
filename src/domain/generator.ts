@@ -1,4 +1,6 @@
 import type { Equipment, Muscle } from '../db/types';
+import { EXERCISE_INFO } from './exerciseInfo';
+import { EXTRA_INFO } from './libraryExtra';
 
 /**
  * Gerador de planos à medida. Lógica pura: recebe as respostas ao questionário e a
@@ -62,7 +64,7 @@ const SLOTS: Record<SlotType, SlotDef> = {
   chest_flat: { muscle: 'Peito', compound: true, candidates: ['supino-barra', 'supino-plano-halteres', 'supino-maquina', 'dips', 'flexoes'] },
   chest_incline: { muscle: 'Peito', compound: true, candidates: ['supino-inclinado-halteres', 'supino-inclinado-smith', 'supino-inclinado-barra', 'supino-inclinado-maquina', 'flexoes'] },
   chest_iso: { muscle: 'Peito', compound: false, candidates: ['cruzamento-cabos', 'peck-deck', 'cruzamento-baixo', 'aberturas-halteres'] },
-  back_vertical: { muscle: 'Costas', compound: true, candidates: ['puxada-frente', 'elevacoes', 'puxada-pega-neutra', 'elevacoes-supinadas', 'puxada-unilateral', 'pullover-halter'] },
+  back_vertical: { muscle: 'Costas', compound: true, candidates: ['puxada-frente', 'elevacoes', 'puxada-pega-neutra', 'elevacoes-supinadas', 'puxada-unilateral', 'pullover-cabo'] },
   back_horizontal: { muscle: 'Costas', compound: true, candidates: ['remada-peito-apoiado', 'remada-sentada', 'remada-halter', 'remada-barra', 'remada-maquina', 'remada-cabo-unilateral', 'remada-t', 'remada-invertida'] },
   shoulder_press: { muscle: 'Ombros', compound: true, candidates: ['press-ombros-halteres', 'press-ombros-maquina', 'press-militar', 'press-smith', 'press-arnold'] },
   side_delt: { muscle: 'Ombros', compound: false, candidates: ['elevacoes-laterais-cabo', 'elevacoes-laterais', 'elevacoes-laterais-maquina', 'y-raise'] },
@@ -74,11 +76,11 @@ const SLOTS: Record<SlotType, SlotDef> = {
   quad_compound: { muscle: 'Quadríceps', compound: true, candidates: ['hack-squat', 'agachamento', 'pendulum-squat', 'leg-press', 'agachamento-smith', 'belt-squat', 'agachamento-goblet'] },
   quad_iso: { muscle: 'Quadríceps', compound: false, candidates: ['extensao-pernas', 'sissy-squat', 'agachamento-goblet', 'bulgaro', 'step-up'] },
   single_leg: { muscle: 'Quadríceps', compound: true, candidates: ['bulgaro', 'afundos', 'step-up', 'leg-press'] },
-  hinge: { muscle: 'Isquiotibiais', compound: true, candidates: ['rdl', 'rdl-halteres', 'peso-morto', 'good-morning', 'hiperextensoes', 'ponte-gluteo'] },
-  ham_curl: { muscle: 'Isquiotibiais', compound: false, candidates: ['curl-femoral-sentado', 'curl-femoral-deitado', 'curl-femoral-pe', 'nordic', 'rdl-halteres', 'ponte-gluteo'] },
+  hinge: { muscle: 'Isquiotibiais', compound: true, candidates: ['rdl', 'rdl-halteres', 'good-morning', 'nordic', 'curl-femoral-deitado', 'curl-femoral-sentado'] },
+  ham_curl: { muscle: 'Isquiotibiais', compound: false, candidates: ['curl-femoral-sentado', 'curl-femoral-deitado', 'curl-femoral-pe', 'nordic', 'rdl-halteres'] },
   glute: { muscle: 'Glúteos', compound: false, candidates: ['hip-thrust', 'hip-thrust-maquina', 'abducao', 'kickback-cabo', 'ponte-gluteo'] },
   calves: { muscle: 'Gémeos', compound: false, candidates: ['gemeos-pe', 'gemeos-leg-press', 'gemeos-smith', 'gemeos-sentado', 'gemeos-unilateral'] },
-  abs: { muscle: 'Abdominais', compound: false, candidates: ['crunch-cabo', 'elevacao-pernas', 'crunch-maquina', 'roda-abdominal', 'abdominal-declinado', 'elevacao-joelhos', 'prancha', 'farmers-walk'] },
+  abs: { muscle: 'Abdominais', compound: false, candidates: ['crunch-cabo', 'elevacao-pernas', 'crunch-maquina', 'roda-abdominal', 'abdominal-declinado', 'elevacao-joelhos', 'prancha', 'pallof-press', 'lenhador-cabo'] },
   traps: { muscle: 'Trapézio', compound: false, candidates: ['encolhimentos', 'encolhimentos-barra'] }
 };
 
@@ -245,27 +247,41 @@ export function generatePlan(a: Answers, library: LibEx[], seed = 0): GeneratedP
 
   // Nº de exercícios que cabem na sessão. Corta primeiro o que é redundante
   // (músculo repetido no dia, isolamentos), nunca o último exercício da semana de um músculo.
+  const MAJOR = new Set<Muscle>(['Peito', 'Costas', 'Quadríceps', 'Isquiotibiais']);
   const maxSlots = a.minutes <= 45 ? 5 : a.minutes <= 60 ? 6 : a.minutes <= 75 ? 7 : 8;
+  // Músculo efetivo = o do exercício escolhido na biblioteca (peso morto no slot de hinge conta costas).
+  const mus = (it: { type: SlotType; id: string }): Muscle => lib.get(it.id)?.muscle ?? SLOTS[it.type].muscle;
   const weekCount = () => {
     const c = new Map<Muscle, number>();
-    for (const d of chosen) for (const it of d.items) c.set(SLOTS[it.type].muscle, (c.get(SLOTS[it.type].muscle) ?? 0) + 1);
+    for (const d of chosen) for (const it of d.items) c.set(mus(it), (c.get(mus(it)) ?? 0) + 1);
     return c;
   };
   for (const d of chosen) {
     while (d.items.length > maxSlots) {
       const wc = weekCount();
-      const score = (it: { type: SlotType }, i: number) => {
+      const score = (it: { type: SlotType; id: string }, i: number) => {
         const def = SLOTS[it.type];
+        const m = mus(it);
         // redundante = mesmo músculo e mesmo papel no dia (2 compostos de costas; laterais + posteriores)
         // (deltoide lateral e posterior são papéis diferentes: não contam como repetidos)
-        const role = (t: SlotType) => (t === 'side_delt' || t === 'rear_delt' ? t : `${SLOTS[t].muscle}|${SLOTS[t].compound}`);
+        const DISTINCT: SlotType[] = ['side_delt', 'rear_delt'];
+        const role = (t: SlotType) => (DISTINCT.includes(t) ? t : `${SLOTS[t].muscle}|${SLOTS[t].compound}`);
         const dup = d.items.filter(x => role(x.type) === role(it.type)).length > 1;
         // isolamento de um músculo que já tem composto nesse dia (ex.: cruzamento depois de supino) é o
         // primeiro a sair; exceto deltoides, que os presses não substituem.
         const covered = !def.compound && it.type !== 'side_delt' && it.type !== 'rear_delt'
-          && d.items.some(x => SLOTS[x.type].compound && SLOTS[x.type].muscle === def.muscle);
-        return (def.compound ? 0 : 1) + (dup ? 2.5 : 0) + (covered ? 1.5 : 0) + ((wc.get(def.muscle) ?? 0) <= 1 ? -6 : 0)
-          + (prio.has(def.muscle) ? -10 : 0) + (i === 0 ? -20 : 0) + i * 0.1;
+          && d.items.some(x => SLOTS[x.type].compound && mus(x) === m);
+        // o último exercício da semana de um grande grupo nunca sai; nos outros músculos é só uma preferência
+        // e os grandes grupos mantêm frequência 2×/semana antes de um músculo pequeno ter o seu isolamento
+        const k = wc.get(m) ?? 0;
+        const last = k <= 1 ? (MAJOR.has(m) ? -30 : SMALL.includes(m) ? -1 : -2) : MAJOR.has(m) && def.compound && k <= 2 ? -3 : 0;
+        // puxar ≥ empurrar e cadeia posterior ≥ anterior: em empate, sai primeiro o peito/quadríceps
+        // e protege-se o que manteria o equilíbrio (costas ≥ peito, isquiotibiais ≥ ½ quadríceps, em nº de exercícios)
+        const n = (x: Muscle) => wc.get(x) ?? 0;
+        const posterior = m === 'Costas' ? (n('Costas') < n('Peito') ? -5 : -1)
+          : m === 'Isquiotibiais' ? (n('Isquiotibiais') * 2 <= n('Quadríceps') ? -5 : -1) : 0;
+        return (def.compound ? 0 : 1) + (dup ? 2.5 : 0) + (covered ? 1.5 : 0) + last + posterior
+          + (prio.has(m) ? -10 : 0) + (i === 0 ? -20 : 0) + i * 0.1;
       };
       let worst = 0;
       d.items.forEach((it, i) => { if (score(it, i) > score(d.items[worst], worst)) worst = i; });
@@ -282,13 +298,15 @@ export function generatePlan(a: Answers, library: LibEx[], seed = 0): GeneratedP
       name: d.name,
       slots: d.items.map(it => {
         const def = SLOTS[it.type];
-        const n = count.get(def.muscle) ?? 1;
+        const m = mus(it);
+        const n = count.get(m) ?? 1;
         // Teto por exercício: 5 nos compostos, 4 nos isolamentos, 3 nos músculos pequenos (salvo prioridade).
-        const cap = Math.min(maxSets, def.compound ? 5 : SMALL.includes(def.muscle) && !prio.has(def.muscle) ? 3 : 4);
-        const sets = Math.max(2, Math.min(cap, Math.round(weeklyTarget(def.muscle, a, prio) / n)));
+        const cap = Math.min(maxSets, def.compound ? 5 : SMALL.includes(m) && !prio.has(m) ? 3 : 4);
+        const sets = Math.max(2, Math.min(cap, Math.round(weeklyTarget(m, a, prio) / n)));
         const sc = scheme(a, def, def.compound && firstCompound);
         if (def.compound) firstCompound = false;
-        return { exerciseId: it.id, sets, ...sc, compound: def.compound, muscle: def.muscle };
+        // volume conta pelo músculo do exercício na biblioteca (o mesmo que a Evolução usa)
+        return { exerciseId: it.id, sets, ...sc, compound: def.compound, muscle: m };
       })
     };
   });
@@ -302,8 +320,12 @@ export function generatePlan(a: Answers, library: LibEx[], seed = 0): GeneratedP
   for (const d of built) for (const s of d.slots) weekVol.set(s.muscle, (weekVol.get(s.muscle) ?? 0) + s.sets);
   // Prioridades e grandes grupos pesam mais: com pouco tempo, perdem séries depois dos braços e dos
   // músculos pequenos (que também recebem trabalho indireto dos compostos).
-  const MAJOR = new Set<Muscle>(['Peito', 'Costas', 'Quadríceps', 'Isquiotibiais']);
-  const ratio = (m: Muscle) => ((weekVol.get(m) ?? 0) / weeklyTarget(m, a, prio)) * (prio.has(m) ? 0.7 : MAJOR.has(m) ? 0.8 : 1);
+  // Trabalho indireto (0,5 por série em que o músculo é secundário): os braços já recebem parte do
+  // estímulo nos presses e remadas, por isso perdem séries diretas antes do peito/costas.
+  const secondaryOf = (id: string): Muscle[] => (EXERCISE_INFO[id] ?? EXTRA_INFO[id])?.secondary ?? [];
+  // Só nos braços: o deltoide lateral/posterior quase não trabalha nos presses e remadas.
+  const indirect = (m: Muscle) => m !== 'Bíceps' && m !== 'Tríceps' ? 0 : built.reduce((t, d) => t + d.slots.reduce((u, s) => u + (secondaryOf(s.exerciseId).includes(m) ? s.sets / 2 : 0), 0), 0);
+  const ratio = (m: Muscle) => (((weekVol.get(m) ?? 0) + indirect(m)) / weeklyTarget(m, a, prio)) * (prio.has(m) ? 0.7 : MAJOR.has(m) ? 0.8 : 1);
   const floors: ((s: BuiltSlot) => number)[] = [s => (s.compound ? 3 : 2), () => 2];
   for (const d of built) {
     let guard = 300;
@@ -361,3 +383,16 @@ function label(t: SlotType): string {
 
 /** Para os testes: todos os ids referidos pelo gerador. */
 export const GENERATOR_IDS = [...new Set([...Object.values(SLOTS).flatMap(s => s.candidates), ...Object.values(STRESS).flat()])];
+
+/**
+ * Alternativas a um exercício para a troca no treino: os outros candidatos dos padrões de movimento
+ * em que ele aparece, pela ordem de preferência do gerador (ex.: supino com barra → halteres, máquina…).
+ */
+export function alternativesFor(exerciseId: string): string[] {
+  const out: string[] = [];
+  for (const def of Object.values(SLOTS)) {
+    if (!def.candidates.includes(exerciseId)) continue;
+    for (const id of def.candidates) if (id !== exerciseId && !out.includes(id)) out.push(id);
+  }
+  return out;
+}

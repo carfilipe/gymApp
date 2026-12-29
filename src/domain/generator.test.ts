@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LIBRARY } from '../db/seed';
 import type { Equipment, Muscle } from '../db/types';
-import { chooseSplit, DEFAULT_ANSWERS, GENERATOR_IDS, generatePlan, type Answers, type Limitation } from './generator';
+import { alternativesFor, chooseSplit, DEFAULT_ANSWERS, GENERATOR_IDS, generatePlan, type Answers, type Limitation } from './generator';
 
 const lib = LIBRARY;
 const byId = new Map(lib.map(e => [e.id, e]));
@@ -169,5 +169,13 @@ describe('gerador de planos', () => {
     expect(safe).not.toContain('agachamento');
     // a semente não troca o levantamento principal
     expect(gen({ goal: 'forca' }, 1).days.map(d => d.slots[0].exerciseId)).toEqual(firsts);
+  });
+
+  it('alternativas para trocar: mesmo padrão, por ordem, sem o próprio', () => {
+    const alt = alternativesFor('supino-barra');
+    expect(alt[0]).toBe('supino-plano-halteres');
+    expect(alt).not.toContain('supino-barra');
+    for (const id of alt) expect(byId.has(id), id).toBe(true);
+    expect(alternativesFor('nao-existe')).toEqual([]);
   });
 });

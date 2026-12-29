@@ -101,10 +101,27 @@ export function e1rm(kg: number, reps: number, rir: number | null = 0): number {
   return r === 1 ? kg : kg * (1 + r / 30);
 }
 
-/** Uma série é recorde se o e1RM supera o melhor anterior (com margem para ruído de arredondamento). */
+/** Reps até à falha (reps + RIR) acima das quais o e1RM deixa de ser fiável para recordes. */
+export const E1RM_MAX_REPS = 12;
+
+/** O e1RM desta série é fiável? (Epley perde precisão acima de ~12 reps até à falha, e o RIR longe da falha é impreciso.) */
+export const e1rmReliable = (s: LoggedSet) => s.kg > 0 && s.reps > 0 && s.reps + Math.max(0, s.rir ?? 0) <= E1RM_MAX_REPS;
+
+/** Uma série é recorde de e1RM se é fiável e supera o melhor anterior (com margem para ruído de arredondamento). */
 export function isRecord(set: LoggedSet, previousBestE1rm: number): boolean {
+  if (!e1rmReliable(set)) return false;
   const v = e1rm(set.kg, set.reps, set.rir);
-  return v > 0 && v > previousBestE1rm + 0.05;
+  return v > previousBestE1rm + 0.05;
+}
+
+/**
+ * Recorde de repetições: nenhuma série anterior teve pelo menos esta carga com pelo menos estas reps
+ * (ex.: 82,5 × 8 é recorde se nunca fizeste ≥ 82,5 kg com ≥ 8 reps). Exige histórico; peso corporal (0 kg) não conta.
+ */
+export function isRepRecord(set: LoggedSet, previous: LoggedSet[]): boolean {
+  const prev = previous.filter(p => p.reps > 0);
+  if (!prev.length || set.kg <= 0 || set.reps <= 0) return false;
+  return !prev.some(p => p.kg >= set.kg && p.reps >= set.reps);
 }
 
 /** Semana de deload: a última do mesociclo (só se o mesociclo tiver mais de 2 semanas). */

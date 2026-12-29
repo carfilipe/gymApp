@@ -52,6 +52,9 @@ test('treino completo: registar, editar, apagar, terminar e sugestão seguinte',
   await setStepper(page, 'Carga em kg', '80');
   await setStepper(page, 'Repetições', '12');
   for (const n of [1, 2, 3]) await page.getByRole('button', { name: `Registar série ${n}` }).click();
+  // regressão: com as 3 séries prescritas feitas, não aparece uma 4.ª linha por preencher
+  await expect(page.getByLabel('Próxima série')).toHaveCount(0);
+  await expect(page.getByLabel('Exercício cumprido')).toContainText('3 de 3 séries feitas');
   await expect(page.getByText(/Por lado \(barra 20 kg\)/)).toContainText('25 + 5');
   // descanso visível no topo
   await expect(page.getByRole('timer', { name: 'Descanso' })).toBeVisible();
@@ -61,6 +64,8 @@ test('treino completo: registar, editar, apagar, terminar e sugestão seguinte',
   await page.getByRole('button', { name: 'Guardar', exact: true }).click();
   // série extra e apagá-la
   await page.getByRole('button', { name: 'Série extra' }).click();
+  await expect(page.getByLabel('Exercício cumprido')).toContainText('(+1 extra)');
+  await expect(page.getByLabel('Próxima série')).toHaveCount(0);
   await page.getByRole('button', { name: 'Editar série 4' }).click();
   await page.getByRole('button', { name: 'Apagar série' }).click();
   await expect(page.getByRole('button', { name: 'Editar série 4' })).toHaveCount(0);
@@ -262,11 +267,33 @@ test('valor escrito no stepper é gravado mesmo sem fechar o teclado (iOS)', asy
   await createPlan(page, ['Supino plano com barra']);
   await tab(page, 'Hoje').click();
   await page.getByRole('button', { name: /Começar Push/ }).click();
+  await expect(page.getByText(/Primeira vez/)).toBeVisible();
   const kg = page.getByLabel('Carga em kg', { exact: true });
   await kg.fill('82,5');
   await expect(kg).toBeFocused();
   // dispatchEvent não tira o foco do campo, como um toque num botão no iOS
   await page.getByRole('button', { name: 'Registar série 1' }).dispatchEvent('click');
   await expect(page.getByRole('button', { name: 'Editar série 1' })).toContainText('82,5');
+  done();
+});
+
+test('aquecimento sugerido regista com um toque e troca sugere o mesmo padrão', async ({ page }) => {
+  const done = watchErrors(page);
+  await open(page);
+  await createPlan(page, ['Supino plano com barra']);
+  await tab(page, 'Hoje').click();
+  await page.getByRole('button', { name: /Começar Push/ }).click();
+  await expect(page.getByText(/Primeira vez/)).toBeVisible();
+  await setStepper(page, 'Carga em kg', '100');
+  await expect(page.getByLabel('Aquecimento sugerido', { exact: true })).toContainText('20 × 10');
+  await page.getByRole('button', { name: 'Aquecimento sugerido 50 kg × 5' }).click();
+  await expect(page.getByRole('button', { name: 'Editar série de aquecimento' })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Aquecimento sugerido 50 kg × 5' })).toHaveAttribute('aria-pressed', 'true');
+  // a carga de trabalho mantém-se
+  await expect(page.getByLabel('Carga em kg', { exact: true })).toHaveValue('100');
+  await page.getByRole('button', { name: 'Trocar' }).click();
+  const dlg = page.getByRole('dialog');
+  await expect(dlg.getByText('Do mesmo padrão')).toBeVisible();
+  await expect(dlg.getByLabel('Do mesmo padrão').getByRole('button').first()).toContainText('Supino plano com halteres');
   done();
 });

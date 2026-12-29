@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { useKeyboardInset } from '../lib/useKeyboardInset';
 
 /** Distância (px) a arrastar para baixo, a partir da pega/título, para fechar a folha. */
 const DISMISS_PX = 90;
@@ -61,19 +62,4 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
     </div>,
     document.body
   );
-}
-
-/** Altura do teclado no iOS (o layout viewport não encolhe; só o visualViewport). */
-function useKeyboardInset(active: boolean) {
-  const [inset, setInset] = useState(0);
-  useEffect(() => {
-    const vv = window.visualViewport;
-    if (!active || !vv) return;
-    const update = () => setInset(Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)));
-    update();
-    vv.addEventListener('resize', update);
-    vv.addEventListener('scroll', update);
-    return () => { vv.removeEventListener('resize', update); vv.removeEventListener('scroll', update); setInset(0); };
-  }, [active]);
-  return inset;
 }
